@@ -1,0 +1,57 @@
+/** Keyboard, touch and gamepad, all turned into the same three numbers. */
+import type { Input } from '../game/types';
+
+export class Controls {
+  /** Phones: keep going without a thumb on the screen. Off means the kart goes while you steer. */
+  auto = false;
+  touch = { steer: 0, brake: false, down: false, fire: false, used: matchMedia('(pointer: coarse)').matches };
+  onKey: (k: 'horn' | 'mirror' | 'chat' | 'menu') => void = () => {};
+  /** Off while a menu or the chat box is open. */
+  active = false;
+  private keys = new Set<string>();
+  private smooth = 0;
+
+  constructor() {
+    addEventListener('keydown', (e) => {
+      if (!this.active || e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement)?.closest?.('input,textarea,select')) return;
+      const k = e.code;
+      if (/^(Arrow|Space)/.test(k)) e.preventDefault();
+      if (!e.repeat) {
+        if (k === 'KeyH') this.onKey('horn');
+        else if (k === 'KeyM') this.onKey('mirror');
+        else if (k === 'KeyT' || k === 'Enter') { e.preventDefault(); this.onKey('chat'); }
+        else if (k === 'Escape') this.onKey('menu');
+      }
+      this.keys.add(k);
+      if (/^(Key[WASD]|Arrow)/.test(k)) this.touch.used = false;
+    });
+    addEventListener('keyup', (e) => this.keys.delete(e.code));
+    addEventListener('blur', () => this.clear());
+  }
+  clear() {
+    this.keys.clear();
+    Object.assign(this.touch, { steer: 0, brake: false, down: false, fire: false });
+  }
+  read = (): Input => {
+    if (!this.active) return { steer: 0, throttle: 0, fire: false };
+    const k = (...c: string[]) => c.some((x) => this.keys.has(x));
+    let steer = (k('KeyD', 'ArrowRight') ? 1 : 0) - (k('KeyA', 'ArrowLeft') ? 1 : 0);
+    // Keys are all or nothing, so ease them in a little.
+    this.smooth += (steer - this.smooth) * 0.28;
+    steer = Math.abs(this.smooth) < 0.02 ? 0 : this.smooth;
+    let throttle = (k('KeyW', 'ArrowUp') ? 1 : 0) - (k('KeyS', 'ArrowDown') ? 1 : 0), fire = k('Space');
+    if (this.touch.used) {
+      steer = this.touch.steer;
+      throttle = this.touch.brake ? -1 : this.touch.down || this.auto ? 1 : 0;
+    }
+    fire ||= this.touch.fire;
+    const pad = navigator.getGamepads?.().find((p) => p?.connected);
+    if (pad) {
+      if (Math.abs(pad.axes[0]) > 0.12) steer = pad.axes[0];
+      const go = pad.buttons[7]?.value ?? 0, stop = pad.buttons[6]?.value ?? 0;
+      if (go > 0.05 || stop > 0.05) throttle = go - stop;
+      fire ||= !!pad.buttons[0]?.pressed;
+    }
+    return { steer, throttle, fire };
+  };
+}

@@ -54,7 +54,7 @@ export class Fx {
     this.skids.count = Math.max(this.skids.count, this.skidAt || 500);
     this.skids.instanceMatrix.needsUpdate = true;
   }
-  update(dt: number) {
+  update(dt: number, eye?: THREE.Vector3) {
     this.shake = Math.max(0, this.shake - dt * 2.2);
     this.puffs = this.puffs.filter((p) => (p.age += dt) < p.life);
     this.puffs.forEach((p, i) => {
@@ -62,7 +62,10 @@ export class Fx {
       const drag = p.g ? 1 : Math.exp(-dt * 4);
       p.vx *= drag; p.vz *= drag; if (!p.g) p.vy *= drag;
       p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
-      const k = p.age / p.life, z = (p.size + p.grow * k) * (k < 0.55 ? 1 : 1 - (k - 0.55) / 0.45);
+      const k = p.age / p.life;
+      let z = (p.size + p.grow * k) * (k < 0.55 ? 1 : 1 - (k - 0.55) / 0.45);
+      // Smoke right in front of the camera would hide the road, so it shrinks away.
+      if (eye) z *= Math.min(1, Math.max(0, (Math.hypot(p.x - eye.x, p.y - eye.y, p.z - eye.z) - 2) / 7));
       this.balls.setMatrixAt(i, m.compose(v.set(p.x, p.y, p.z), q.identity(), s.set(z, z, z)));
       this.balls.setColorAt(i, p.c);
     });

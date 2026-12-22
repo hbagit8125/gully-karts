@@ -48,6 +48,8 @@ export class Client {
   };
   media = new Map<number, { face: string; horn: string }>();
   ping = -1;
+  /** Recent round trips in ms, for the connection check. */
+  pings: number[] = [];
   jitter = 4;
   /** Size of the last correction to your own kart, in metres. Tests watch this. */
   lastFix = 0;
@@ -78,7 +80,7 @@ export class Client {
     link.onfast = (b) => {
       if (b[0] === MSG.SNAP) this.snapshot(decodeSnapshot(b));
       else if (b[0] === MSG.PING) link.fast(encodePing(MSG.PONG, decodePing(b)));
-      else if (b[0] === MSG.PONG) { const p = this.now() - decodePing(b); this.ping = this.ping < 0 ? p : this.ping * 0.75 + p * 0.25; }
+      else if (b[0] === MSG.PONG) { const p = this.now() - decodePing(b); this.pings.push(p); if (this.pings.length > 240) this.pings.shift(); this.ping = this.ping < 0 ? p : this.ping * 0.75 + p * 0.25; }
     };
     link.onclose = () => this.end(this.state.why || 'Lost the connection to the host.');
   }
@@ -159,7 +161,7 @@ export class Client {
     const gap = Math.min(0.2, (now - this.lastNow) / 1000);
     this.lastNow = now;
     if (this.state.status !== 'in') return;
-    if (now - this.lastPing > 500) { this.lastPing = now; this.link.fast(encodePing(MSG.PING, now)); }
+    if (now - this.lastPing > 250) { this.lastPing = now; this.link.fast(encodePing(MSG.PING, now)); }
     const playing = this.state.phase === 'playing' || this.state.phase === 'countdown';
     if (!playing || this.state.paused) { this.acc = 0; return; }
     const latest = this.snaps[this.snaps.length - 1];

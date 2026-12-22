@@ -176,7 +176,7 @@ export class Stage {
       this.crown.position.set(f.crown.x, f.crown.y + 1.3 + Math.sin(t * 2.5) * 0.15, f.crown.z);
       this.crown.rotation.y = t * 1.6;
     } else if (this.crown) this.crown.visible = false;
-    this.fx.update(dt);
+    this.fx.update(dt, this.camera.position);
     this.world?.animate(t);
     this.chase(f, follow, dt);
     this.render(f.karts.find((k) => k.slot === follow), dt);

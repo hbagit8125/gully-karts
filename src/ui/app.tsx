@@ -1,0 +1,175 @@
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { cleanCode, hostRoom, joinLan, joinRoom, unlockDirect, type Room } from '../net/room';
+import { LIMITS } from '../net/protocol';
+import { Game } from './game';
+import { Garage } from './garage';
+import { Lobby } from './lobby';
+import { Match, PrefsForm } from './match';
+import { Face, Panel } from './parts';
+import { sound } from './sound';
+import { rivalry, saved, type Me } from './store';
+import { MODE, times, WEAPON } from './words';
+import { Icon } from './icons';
+import type { WeaponId } from '../game/types';
+
+/** A single-page build for trying the game against bots, without rooms. */
+const PREVIEW = import.meta.env.VITE_PREVIEW === '1';
+
+type Screen = 'home' | 'garage' | 'join' | 'rivals' | 'how' | 'options';
+interface Trouble { why: string; canUnlock: boolean }
+
+const canvas = document.getElementById('view') as HTMLCanvasElement;
+let game: Game | null = null;
+export const getGame = () => (game ??= new Game(canvas, saved.me()));
+
+export function App() {
+  const g = useMemo(getGame, []);
+  useSyncExternalStore(g.subscribe, g.snapshot);
+  const [me, setMeState] = useState<Me>(g.me), [prefs, setPrefsState] = useState(saved.prefs);
+  const [screen, setScreen] = useState<Screen>(() => (cleanCode(location.hash).length === 4 ? 'join' : 'home'));
+  const [code, setCode] = useState(() => cleanCode(location.hash)), [busy, setBusy] = useState(''), [trouble, setTrouble] = useState<Trouble | null>(null);
+  const [practice, setPractice] = useState(false), [lan, setLan] = useState(false), [editing, setEditing] = useState(false);
+
+  const setMe = (m: Me) => { g.me = m; saved.setMe(m); setMeState(m); };
+  const setPrefs = (p: typeof prefs) => { saved.setPrefs(p); setPrefsState(p); };
+  useEffect(() => { sound.on = prefs.sound; g.controls.auto = prefs.auto; g.stage.quality = prefs.low ? 'low' : 'high'; if (!prefs.sound) sound.drive(null); }, [prefs, g]);
+  useEffect(() => { if (location.protocol === 'http:') fetch('/lan.json').then((r) => (r.ok ? r.json() : null)).then((j) => { if (j?.gully) setLan(true); }).catch(() => {}); }, []);
+  useEffect(() => { const f = () => { const c = cleanCode(location.hash); if (c.length === 4 && !g.room) { setCode(c); setScreen('join'); } }; addEventListener('hashchange', f); return () => removeEventListener('hashchange', f); }, [g]);
+
+  const room = g.room, state = room?.client.state;
+  // Leave the room view when the host closes it or the link drops.
+  useEffect(() => {
+    if (state?.status !== 'closed' || state.why === 'left') return;
+    const why = state.why;
+    g.leave();
+    setTrouble({ why, canUnlock: false });
+    setScreen(lan || !cleanCode(location.hash) ? 'home' : 'join');
+  }, [state?.status, state?.why, g, lan]);
+
+  const inMatch = !!state && state.phase !== 'lobby' && !!state.arena;
+  useEffect(() => {
+    const wide = innerWidth > innerHeight;
+    g.frame = room || screen === 'join' || screen === 'rivals' || screen === 'how' || screen === 'options' ? { side: wide ? 0.3 : 0, lift: wide ? 0 : -0.3, close: 1.2 }
+      : screen === 'garage' ? { side: wide ? 0.24 : 0, lift: wide ? 0 : -0.3, close: 0.92 } : { side: wide ? 0.2 : 0, lift: wide ? 0.04 : -0.2, close: wide ? 1 : 1.25 };
+  });
+
+  const named = (): Me => { const m = { ...me, name: me.name.trim() || 'Driver', lines: me.lines.filter((l) => l.trim()) }; g.me = m; return m; };
+  const enter = async (f: () => Promise<Room>, solo: boolean) => {
+    sound.wake();
+    setTrouble(null);
+    if (matchMedia('(pointer: coarse)').matches && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+    try {
+      const r = await f();
+      setPractice(solo);
+      g.enter(r);
+      if (r.host && !solo) history.replaceState(null, '', location.pathname);
+      setScreen('home');
+    } catch (e) { setTrouble(explain((e as Error).message)); }
+    setBusy('');
+  };
+  const host = () => { setBusy('Opening a room'); void enter(() => (lan ? joinLan(named()) : hostRoom(named(), true)), false); };
+  const solo = () => { void enter(async () => { const r = await hostRoom(named(), false); r.client.send({ t: 'set', settings: { maxPlayers: 8, bots: true } }); return r; }, true); };
+  const join = () => { setBusy('Finding the room'); void enter(() => joinRoom(code, named(), (s) => setBusy(s === 'finding' ? 'Finding the room' : 'Linking straight to the host phone')), false); };
+  const unlock = async () => { setTrouble(null); setBusy('Asking for permission'); if (await unlockDirect()) join(); else { setBusy(''); setTrouble({ why: 'The microphone is still blocked, so this phone keeps its address hidden. Allow it in the site settings, or host from a laptop instead.', canUnlock: false }); } };
+  const leave = () => { g.leave(); setPractice(false); if (document.fullscreenElement) void document.exitFullscreen().catch(() => {}); };
+
+  useEffect(() => {
+    if (inMatch && document.fullscreenElement) (screen_orientation() as { lock?: (o: string) => Promise<void> })?.lock?.('landscape').catch(() => {});
+    if (!inMatch) try { screen_orientation()?.unlock?.(); } catch { /* not supported */ }
+  }, [inMatch]);
+
+  if (room && state?.status !== 'closed') {
+    if (inMatch) return <Match game={g} prefs={prefs} setPrefs={setPrefs} onLeave={leave} />;
+    if (editing) return <Garage me={me} onChange={setMe} onBack={() => { setEditing(false); const m = named(); room.client.hello(m); room.client.send({ t: 'media', face: m.face, horn: m.hornClip }); }} />;
+    return <Lobby game={g} practice={practice} onLeave={leave} onGarage={() => setEditing(true)} />;
+  }
+  const home = () => { setScreen('home'); setTrouble(null); if (location.hash) history.replaceState(null, '', location.pathname); };
+  const Problem = trouble && <div className="note bad" role="alert"><p>{trouble.why}</p>{trouble.canUnlock && <button type="button" className="btn" onClick={unlock}>Allow and try again</button>}</div>;
+  const nameField = <label className="field">Your name<input value={me.name} maxLength={LIMITS.name} placeholder="What friends call you" autoComplete="nickname" onChange={(e) => setMe({ ...me, name: e.target.value })} /></label>;
+
+  if (screen === 'garage') return <Garage me={me} onChange={setMe} onBack={home} />;
+  if (screen === 'rivals') return <Rivals me={me} onBack={home} />;
+  if (screen === 'how') return <HowTo onBack={home} />;
+  if (screen === 'options') return <Panel title="Options" onBack={home}><PrefsForm prefs={prefs} setPrefs={setPrefs} /></Panel>;
+  if (screen === 'join') return (
+    <Panel title="Join a room" onBack={home} foot={<button type="submit" form="join" className="btn main" disabled={!!busy || code.length !== 4}>{busy || 'Join'}</button>}>
+      <form id="join" onSubmit={(e) => { e.preventDefault(); if (code.length === 4 && !busy) join(); }}>
+        {Problem}
+        {nameField}
+        <label className="field">Room code<input className="num-code code" value={code} inputMode="text" autoCapitalize="characters" autoComplete="off" spellCheck={false} placeholder="ABCD" onChange={(e) => setCode(cleanCode(e.target.value))} /></label>
+        <p className="note">Be on the same hotspot as the host. The code is four letters, on their screen.</p>
+      </form>
+    </Panel>
+  );
+  return (
+    <main className="home">
+      <h1 className="logo"><span>Gully</span> <span>Karts</span></h1>
+      <p className="tag">Kart battles for friends on one hotspot.</p>
+      {Problem}
+      <div className="actions">
+        {!PREVIEW && <button type="button" className="btn main large" disabled={!!busy} onClick={host}>{busy || (lan ? 'Join the laptop room' : 'Host a match')}</button>}
+        {!lan && !PREVIEW && <button type="button" className="btn large" disabled={!!busy} onClick={() => setScreen('join')}>Join a room</button>}
+        <button type="button" className={`btn large${PREVIEW ? ' main' : ''}`} disabled={!!busy} onClick={solo}>Practice with bots</button>
+      </div>
+      <nav className="more" aria-label="More">
+        <button type="button" className="driver" onClick={() => setScreen('garage')}><Face src={me.face} slot={0} size={44} /><span><b>{me.name || 'Name your driver'}</b><small>Open the garage</small></span></button>
+        <button type="button" className="link" onClick={() => setScreen('rivals')}>Rivalries</button>
+        <button type="button" className="link" onClick={() => setScreen('how')}>How to play</button>
+        <button type="button" className="link" onClick={() => setScreen('options')}>Options</button>
+      </nav>
+    </main>
+  );
+}
+
+const screen_orientation = () => (typeof window.screen !== 'undefined' ? window.screen.orientation : undefined);
+
+function explain(code: string): Trouble {
+  if (code === 'missing') return { why: 'No room answers to that code. Check the letters, and that the host still has the game open on their screen.', canUnlock: false };
+  if (code === 'direct') return { why: 'Found the room, but the two phones could not link directly. First check that both are on the same hotspot. If they are, allowing the microphone once lets phones share their local address. Nothing is recorded.', canUnlock: !!navigator.mediaDevices?.getUserMedia };
+  if (code === 'introduce') return { why: 'Could not reach the internet to set up the room. Joining needs a little mobile data. With no signal, host from a laptop instead.', canUnlock: false };
+  if (code === 'lan') return { why: 'The laptop is not answering. Check that the game is still running on it.', canUnlock: false };
+  return { why: 'Something went wrong while opening the room. Try again.', canUnlock: false };
+}
+
+function Rivals({ me, onBack }: { me: Me; onBack: () => void }) {
+  const [matches, setMatches] = useState(saved.matches), [sure, setSure] = useState(false);
+  const { table, grudges } = useMemo(() => rivalry(matches), [matches]);
+  const name = (p: string) => table.find((r) => r.pid === p)?.name ?? 'Someone';
+  return (
+    <Panel wide title="Rivalries" onBack={onBack} foot={matches.length > 0 && <button type="button" className="btn quiet" onClick={() => { if (sure) { saved.clearMatches(); setMatches([]); } setSure(!sure); }}>{sure ? 'Tap again to erase everything' : 'Start over'}</button>}>
+      {!matches.length ? <p className="note">Play a match with friends and it shows up here: who wins, who smashes whom, and who owes whom revenge.</p> : <>
+        <table className="table">
+          <thead><tr><th>Driver</th><th>Wins</th><th>Matches</th><th>Smashes</th><th>Smashed</th></tr></thead>
+          <tbody>{table.map((r, i) => <tr key={r.pid} className={r.pid === me.pid ? 'me' : ''}><td><span className="pos">{i + 1}</span><b>{r.name}</b>{r.pid === me.pid && <small>You</small>}</td><td>{r.wins}</td><td>{r.matches}</td><td>{r.smashes}</td><td>{r.deaths}</td></tr>)}</tbody>
+        </table>
+        <h2>Biggest rivalries</h2>
+        <ul className="grudges">{grudges.slice(0, 8).map((g) => <li key={g.a + g.b}><b>{name(g.a)}</b> smashed <b>{name(g.b)}</b> {times(g.ab)}. {g.ba ? `${name(g.b)} got back ${times(g.ba)}.` : `${name(g.b)} has no answer yet.`}</li>)}</ul>
+      </>}
+    </Panel>
+  );
+}
+
+function HowTo({ onBack }: { onBack: () => void }) {
+  return (
+    <Panel wide title="How to play" onBack={onBack}>
+      <p className="note">Drive into a tiffin to get a weapon, smash your friends, and score more than them before the clock runs out.</p>
+      <h2>Set up on one hotspot</h2>
+      <ol className="steps">
+        <li>One person turns on their phone's hotspot. That phone should host, because messages then travel the shortest way.</li>
+        <li>They open this site and tap Host a match.</li>
+        <li>Everyone else connects to the hotspot and scans the QR code.</li>
+        <li>Pick the rules and start. Keep the host's screen on the game: if they switch apps, the match pauses.</li>
+      </ol>
+      <h2>Controls</h2>
+      <table className="table keys"><tbody>
+        <tr><td>Phone</td><td>Hold your left thumb down to go and slide it to steer. Right thumb fires. The arrow button brakes and reverses.</td></tr>
+        <tr><td>Keyboard</td><td>WASD or arrows to drive, Space to fire, H horn, M mirror, T chat</td></tr>
+        <tr><td>Gamepad</td><td>Left stick to steer, triggers for go and brake, A to fire</td></tr>
+      </tbody></table>
+      <h2>Weapons</h2>
+      <ul className="weapons">{(Object.keys(WEAPON) as WeaponId[]).map((w) => <li key={w}><Icon n={w} s={30} /><span><b>{WEAPON[w].name}</b><small>{WEAPON[w].how}</small></span></li>)}</ul>
+      <h2>Modes</h2>
+      <ul className="weapons">{Object.values(MODE).map((m) => <li key={m.name}><span><b>{m.name}</b><small>{m.how}</small></span></li>)}</ul>
+    </Panel>
+  );
+}

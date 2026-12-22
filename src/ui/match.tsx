@@ -1,0 +1,181 @@
+import { useEffect, useRef, useState } from 'react';
+import { TEAM_NAMES } from '../view/kart';
+import type { Game } from './game';
+import { Icon } from './icons';
+import { ChatBox } from './lobby';
+import { Face, IconButton, Panel } from './parts';
+import { QUICK, type Prefs } from './store';
+import { ARENA, clock, MODE, place, times, WEAPON } from './words';
+
+export function Match({ game, prefs, setPrefs, onLeave }: { game: Game; prefs: Prefs; setPrefs: (p: Prefs) => void; onLeave: () => void }) {
+  const c = game.room!.client, st = c.state, h = game.hud, me = st.players.find((p) => p.slot === st.slot);
+  const [menu, setMenu] = useState(false), [talk, setTalk] = useState(false);
+  const mirror = useRef<HTMLDivElement>(null), bubbles = useRef<HTMLDivElement>(null);
+  const playing = (st.phase === 'playing' || st.phase === 'countdown') && !st.results;
+  const team = st.settings?.mode === 'team', touch = game.controls.touch.used;
+
+  useEffect(() => { game.controls.active = playing && !menu && !talk && !st.paused; if (!game.controls.active) game.controls.clear(); return () => { game.controls.active = false; }; }, [game, playing, menu, talk, st.paused]);
+  useEffect(() => {
+    game.controls.onKey = (k) => {
+      if (k === 'horn') c.send({ t: 'horn' });
+      else if (k === 'mirror') setPrefs({ ...prefs, mirror: !prefs.mirror });
+      else if (k === 'chat') setTalk(true);
+      else setMenu(true);
+    };
+  });
+  useEffect(() => { game.bubbles = bubbles.current; return () => { game.bubbles = null; }; }, [game]);
+  // The mirror is drawn by the 3D view, straight into this frame's place on screen.
+  useEffect(() => {
+    const put = () => { const b = mirror.current?.getBoundingClientRect(); game.stage.mirror = b && prefs.mirror && playing ? { x: b.x, y: b.y, w: b.width, h: b.height } : null; };
+    put();
+    addEventListener('resize', put);
+    return () => { removeEventListener('resize', put); game.stage.mirror = null; };
+  }, [game, prefs.mirror, playing]);
+
+  if (st.podium) return <Podium game={game} onLeave={onLeave} />;
+  if (st.results) return <ResultsView game={game} onLeave={onLeave} />;
+
+  const now = performance.now(), notes = game.chat.filter((n) => now - n.at < 5000);
+  const latest = new Map(notes.map((n) => [n.slot, n]));
+  const top = h.rows.slice(0, touch ? 3 : 5), mine = h.rows.findIndex((r) => r.slot === st.slot), low = h.hp <= 30 && h.alive;
+  const holder = h.crownBy >= 0 ? (h.crownBy === st.slot ? 'You have the crown' : `${st.players.find((p) => p.slot === h.crownBy)?.name ?? 'Someone'} has the crown`) : h.crownBy === -1 ? 'The crown is free' : '';
+  return (
+    <div className={`hud${touch ? ' touch' : ''}`}>
+      <div className="bubbles" ref={bubbles}>{[...latest.values()].filter((n) => n.slot !== st.slot).map((n) => <p key={n.id} data-slot={n.slot}>{n.text}</p>)}</div>
+
+      <div className="tl">
+        {team && <p className="teams"><b className="t0">{TEAM_NAMES[0]} {h.teams[0]}</b><b className="t1">{TEAM_NAMES[1]} {h.teams[1]}</b></p>}
+        <ol className="board">
+          {top.map((r, i) => <li key={r.slot} className={r.slot === st.slot ? 'me' : ''}><span>{i + 1}</span><b>{r.name}</b>{r.crown && <Icon n="crown" s={16} />}<i>{r.score}</i></li>)}
+          {mine >= top.length && <li className="me"><span>{mine + 1}</span><b>{h.rows[mine].name}</b><i>{h.rows[mine].score}</i></li>}
+        </ol>
+      </div>
+
+      <div className="tc">
+        {prefs.mirror && <div className="mirror" ref={mirror} style={h.alive ? undefined : { visibility: 'hidden' }} />}
+        <p className={`timer${h.timeLeft <= 10 && h.live ? ' last' : ''}`} role="timer">{h.timeLeft <= 10 && h.live ? `${Math.ceil(h.timeLeft)} seconds left` : clock(h.timeLeft)}</p>
+        {holder && <p className="holder"><Icon n="crown" s={16} />{holder}</p>}
+      </div>
+
+      <div className="tr">
+        <div className="row">
+          <span className="ping">{game.room!.host ? 'Host' : h.ping < 0 ? 'Ping' : `${h.ping} ms`}</span>
+          <IconButton icon="mirror" label={prefs.mirror ? 'Hide mirror' : 'Show mirror'} on={prefs.mirror} onClick={() => setPrefs({ ...prefs, mirror: !prefs.mirror })} />
+          <IconButton icon="chat" label="Chat" onClick={() => setTalk(true)} />
+          <IconButton icon="menu" label="Menu" onClick={() => setMenu(true)} />
+        </div>
+        <ul className="feed">{game.feed.map((f) => <li key={f.id} className={f.mine ? 'mine' : ''}>{f.by ? <><b>{f.by}</b><Icon n={f.how} s={18} /><b>{f.to}</b></> : <><b>{f.to}</b> fell off</>}</li>)}</ul>
+        <ul className="notes" aria-live="polite">{notes.slice(-3).map((n) => <li key={n.id}><b>{st.players.find((p) => p.slot === n.slot)?.name}</b> {n.text}</li>)}</ul>
+      </div>
+
+      {h.count > 0 && <div className="mid count"><p className="big" key={h.count}>{h.count}</p><p>{MODE[st.settings!.mode].name} on {ARENA[st.arena!]}{st.rounds > 1 && `, round ${st.round} of ${st.rounds}`}</p></div>}
+      {game.banner?.kind === 'did' && <div className="mid did" key={game.banner.id}><p>You smashed <b>{game.banner.name}</b></p><p className="line">{game.banner.line}</p></div>}
+      {!h.alive && h.live && <div className="mid smashed">
+        {game.banner?.kind === 'smashed' && game.banner.name ? <>
+          <Face src={c.media.get(game.banner.slot)?.face} slot={game.banner.slot} size={76} />
+          <div><p>Smashed by <b>{game.banner.name}</b></p><p className="line">{game.banner.line}</p><p>Back in {h.respawn}</p></div>
+        </> : <div><p className="line">You fell off</p><p>Back in {h.respawn}</p></div>}
+      </div>}
+      {st.paused && <div className="mid count"><p className="line">Paused</p><p>{game.room!.host ? 'Welcome back' : 'The host switched away. The match waits for them.'}</p></div>}
+
+      {h.alive && <div className="health">
+        <div className={`bar${low ? ' low' : ''}`}><i style={{ transform: `scaleX(${h.hp / 100})` }} /></div>
+        <b>{low ? `Low health, ${h.hp}` : `Health ${h.hp}`}</b>
+      </div>}
+
+      {touch ? <Touch game={game} /> : <div className="held">{h.weapon ? <><Icon n={h.weapon} s={34} /><div><b>{WEAPON[h.weapon].name}</b><span>{h.weapon === 'star' ? 'Press Space' : `${h.ammo} left, Space to fire`}</span></div></> : <div><b>No weapon</b><span>Drive into a tiffin</span></div>}</div>}
+      {touch && innerHeight > innerWidth && h.count > 0 && <p className="turn">Turn your phone sideways for a wider view</p>}
+
+      {talk && <div className="talk" onPointerDown={(e) => { if (e.target === e.currentTarget) setTalk(false); }}>
+        <div className="talk-box">
+          <div className="chips">{QUICK.map((q) => <button type="button" className="chip" key={q} onClick={() => { c.send({ t: 'chat', text: q }); setTalk(false); }}>{q}</button>)}</div>
+          <div onKeyDown={(e) => { if (e.key === 'Escape') setTalk(false); }} onSubmit={() => setTimeout(() => setTalk(false), 0)}><ChatBox game={game} label="Say something" /></div>
+        </div>
+      </div>}
+      {menu && <div className="veil"><Panel title="Menu" onBack={() => setMenu(false)} foot={<>
+        <button type="button" className="btn quiet" onClick={onLeave}>{game.room!.host ? 'Close the room' : 'Leave the room'}</button>
+        {me?.admin && <button type="button" className="btn quiet" onClick={() => { c.send({ t: 'stop' }); setMenu(false); }}>End the match</button>}
+        <button type="button" className="btn main" onClick={() => setMenu(false)}>Keep driving</button>
+      </>}><PrefsForm prefs={prefs} setPrefs={setPrefs} /><p className="note">The match keeps going while this is open.</p></Panel></div>}
+    </div>
+  );
+}
+
+export function PrefsForm({ prefs, setPrefs }: { prefs: Prefs; setPrefs: (p: Prefs) => void }) {
+  const row = (k: keyof Prefs, name: string, how: string) => <label className="switch"><span><b>{name}</b><small>{how}</small></span><input type="checkbox" checked={prefs[k]} onChange={(e) => setPrefs({ ...prefs, [k]: e.target.checked })} /></label>;
+  return <div className="switches">{row('sound', 'Sound', 'Engine, horns and explosions')}{row('mirror', 'Rear-view mirror', 'See who is chasing you. M on a keyboard')}{row('auto', 'Never stop', 'On phones, keep driving even when your steering thumb is up')}{row('low', 'Simple graphics', 'Smoother on older phones. Starts with the next arena')}</div>;
+}
+
+/** Left thumb: hold to go, slide to steer, from wherever it lands. Right thumb fires. */
+function Touch({ game }: { game: Game }) {
+  const t = game.controls.touch, h = game.hud, [knob, setKnob] = useState<{ x: number; y: number; d: number } | null>(null);
+  const from = useRef(0);
+  const hold = (k: 'fire' | 'brake') => ({
+    onPointerDown: (e: React.PointerEvent) => { e.preventDefault(); (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); t[k] = true; },
+    onPointerUp: () => { t[k] = false; }, onPointerCancel: () => { t[k] = false; }, onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
+  });
+  const R = 58, lift = () => { t.steer = 0; t.down = false; setKnob(null); };
+  return (
+    <>
+      <div className="steer" onContextMenu={(e) => e.preventDefault()}
+        onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); from.current = e.clientX; t.down = true; setKnob({ x: e.clientX, y: e.clientY, d: 0 }); }}
+        onPointerMove={(e) => { if (!knob) return; const d = Math.max(-R, Math.min(R, e.clientX - from.current)); t.steer = Math.abs(d) < 5 ? 0 : d / R; setKnob({ ...knob, d }); }}
+        onPointerUp={lift} onPointerCancel={lift}>
+        <span className="stick" style={knob ? { left: knob.x, top: knob.y, bottom: 'auto' } : undefined}><i style={{ transform: `translateX(${knob?.d ?? 0}px)` }} />{!knob && <b>Hold and slide to drive</b>}</span>
+      </div>
+      <div className="pedals">
+        <button type="button" className="pedal horn" aria-label="Horn" onPointerDown={(e) => { e.preventDefault(); game.room?.client.send({ t: 'horn' }); }}><Icon n="horn" s={26} /></button>
+        <button type="button" className="pedal" aria-label="Brake and reverse" {...hold('brake')}><Icon n="brake" s={28} /></button>
+        <button type="button" className={`fire${h.weapon ? ' armed' : ''}`} aria-label={h.weapon ? `Fire ${WEAPON[h.weapon].name}, ${h.ammo} left` : 'No weapon yet'} {...hold('fire')}>
+          {h.weapon ? <><Icon n={h.weapon} s={44} />{h.weapon !== 'star' && <b>{h.ammo}</b>}</> : <span>Find a tiffin</span>}
+        </button>
+      </div>
+    </>
+  );
+}
+
+function useCountdown(at: number) {
+  const [, t] = useState(0);
+  useEffect(() => { const i = setInterval(() => t((n) => n + 1), 250); return () => clearInterval(i); }, []);
+  return Math.max(0, Math.ceil((at - performance.now()) / 1000));
+}
+
+function ResultsView({ game, onLeave }: { game: Game; onLeave: () => void }) {
+  const c = game.room!.client, st = c.state, r = st.results!, left = useCountdown(st.nextAt), me = st.players.find((p) => p.slot === st.slot);
+  const i = r.rows.findIndex((x) => x.slot === st.slot), cup = r.rounds > 1, crown = r.mode === 'crown';
+  const teams = [0, 1].map((t) => r.rows.filter((x) => x.team === t).reduce((s, x) => s + x.score, 0));
+  const title = r.mode === 'team' ? (teams[0] === teams[1] ? 'A draw' : `${TEAM_NAMES[teams[0] > teams[1] ? 0 : 1]} win ${Math.max(...teams)} to ${Math.min(...teams)}`) : i === 0 ? 'You win' : `${r.rows[0].name} wins`;
+  const name = (pid: string) => r.rows.find((x) => x.pid === pid)?.name ?? '';
+  const mine = me ? r.grudges.filter(([a, b]) => a === me.pid || b === me.pid).sort((a, b) => b[2] - a[2]).slice(0, 2) : [];
+  const last = r.round >= r.rounds;
+  return (
+    <div className="veil clear">
+      <Panel wide title={title} foot={<>
+        <button type="button" className="btn quiet" onClick={onLeave}>Leave</button>
+        {me?.admin ? <button type="button" className="btn main" onClick={() => c.send({ t: 'next' })}>{last ? (cup ? 'To the podium' : 'Back to the room') : `Start round ${r.round + 1}`}</button> : <p className="note wait">{last ? (cup ? 'Podium' : 'Back to the room') : `Round ${r.round + 1}`} in {left} s</p>}
+      </>}>
+        <p className="note">{i >= 0 && `You finished ${place(i + 1)}. `}{MODE[r.mode].name}, {ARENA[r.arena]}{cup && `, round ${r.round} of ${r.rounds}`}.</p>
+        <table className="table">
+          <thead><tr><th>Driver</th><th>{crown ? 'Seconds' : 'Score'}</th><th>Smashes</th><th>Smashed</th>{cup && <th>Points</th>}</tr></thead>
+          <tbody>{r.rows.map((x, k) => <tr key={x.slot} className={x.slot === st.slot ? 'me' : ''}><td><span className="pos">{k + 1}</span><Face src={c.media.get(x.slot)?.face} slot={x.slot} size={32} /><b>{x.name}</b>{x.bot && <small>Bot</small>}{r.mode === 'team' && <small className={`t${x.team}`}>{TEAM_NAMES[x.team]}</small>}</td><td>{x.score}</td><td>{x.smashes}</td><td>{x.deaths}</td>{cup && <td>{x.points}</td>}</tr>)}</tbody>
+        </table>
+        {mine.map(([a, b, n]) => <p className="note" key={a + b}>{a === me!.pid ? `You smashed ${name(b)} ${times(n)}.` : `${name(a)} smashed you ${times(n)}.`}</p>)}
+      </Panel>
+    </div>
+  );
+}
+
+function Podium({ game, onLeave }: { game: Game; onLeave: () => void }) {
+  const c = game.room!.client, st = c.state, rows = st.podium!, me = st.players.find((p) => p.slot === st.slot);
+  return (
+    <div className="veil clear">
+      <Panel wide title={rows[0].slot === st.slot ? 'You win the tournament' : `${rows[0].name} wins the tournament`} foot={<>
+        <button type="button" className="btn quiet" onClick={onLeave}>Leave</button>
+        {me?.admin ? <button type="button" className="btn main" onClick={() => c.send({ t: 'next' })}>Back to the room</button> : <p className="note wait">Going back to the room soon</p>}
+      </>}>
+        <ol className="podium">{[1, 0, 2].map((k) => rows[k] && <li key={k} className={`p${k + 1}`}><Face src={c.media.get(rows[k].slot)?.face} slot={rows[k].slot} size={k ? 64 : 88} /><b>{rows[k].name}</b><span>{place(k + 1)}<small>{rows[k].points} points</small></span></li>)}</ol>
+        {rows.length > 3 && <p className="note">{rows.slice(3).map((r, i) => `${place(i + 4)} ${r.name} ${r.points}`).join(', ')}</p>}
+      </Panel>
+    </div>
+  );
+}
