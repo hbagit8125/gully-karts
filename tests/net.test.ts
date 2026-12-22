@@ -19,11 +19,11 @@ class Sim {
   clients: Client[] = [];
   drivers: Bot[] = [];
 
-  join(name: string, w: Weather, admin = false) {
+  join(name: string, w: Weather, admin = false, key = `k-${name}`, pid = `p-${name}`) {
     const [mine, theirs] = pair(w);
-    this.host.connect(theirs, admin);
+    this.host.connect(theirs, admin, admin);
     const c = new Client(mine, this.now);
-    c.hello({ pid: `p-${name}`, name, look: { body: 0, paint: 0, hat: 0, horn: 0 }, lines: [] });
+    c.hello({ pid, name, look: { body: 0, paint: 0, hat: 0, horn: 0 }, lines: [] }, key);
     this.clients.push(c);
     return Object.assign(c, { mine });
   }
@@ -118,6 +118,24 @@ describe('rooms', () => {
     expect(again.state.slot).toBe(slot);
     expect(again.state.arena).toBe('gully');
     expect(s.host.match!.karts.get(slot)!.score).toBeGreaterThanOrEqual(7);
+  });
+  it('nobody can take over a seat with an id they saw in the room', () => {
+    const { s, w, a, b } = small();
+    for (const victim of ['p-Asha', 'p-Biju']) {
+      const thief = s.join('Thief', w, false, 'guess', victim);
+      s.run(300);
+      expect(thief.state.slot).toBeGreaterThan(1);
+      expect(thief.state.players.find((p) => p.slot === thief.state.slot)!.admin).toBe(false);
+    }
+    expect([a.state.status, b.state.status]).toEqual(['in', 'in']);
+    expect(JSON.stringify(a.state.players)).not.toContain('k-Asha');
+  });
+  it('a second tab on the host phone cannot close the room', () => {
+    const { s, w, a } = small();
+    const tab = s.join('Asha', w);
+    s.run(300);
+    expect(tab.state.why).toContain('already hosting');
+    expect(a.state.status).toBe('in');
   });
   it('only the host can change settings or start', () => {
     const { s, b } = small();

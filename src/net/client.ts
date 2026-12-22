@@ -85,7 +85,8 @@ export class Client {
     link.onclose = () => this.end(this.state.why || 'Lost the connection to the host.');
   }
 
-  hello(me: Profile) { this.send({ t: 'hello', v: VERSION, me }); }
+  /** Only the profile goes in here. Photos and recordings travel separately. */
+  hello({ pid, name, look, lines }: Profile, key: string) { this.send({ t: 'hello', v: VERSION, me: { pid, name, look, lines }, key }); }
   send(m: ToHost) { if (this.state.status !== 'closed') this.link.sure(JSON.stringify(m)); }
   leave() { this.send({ t: 'leave' }); this.state = { ...this.state, status: 'closed', why: 'left' }; setTimeout(() => this.link.close(), 100); }
 

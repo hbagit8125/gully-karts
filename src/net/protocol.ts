@@ -1,7 +1,7 @@
 /** Messages on the sure channel. They always arrive, in order, as JSON. */
 import type { ArenaId, GameEvent, Phase, Settings } from '../game/types';
 
-export const VERSION = 1;
+export const VERSION = 2;
 
 export interface Look {
   body: number;
@@ -11,7 +11,7 @@ export interface Look {
 }
 
 export interface Profile {
-  /** Random id made on the phone, so rivalry stats survive a name change. */
+  /** Random id made on the phone, so rivalry stats survive a name change. Everyone in the room can see it. */
   pid: string;
   name: string;
   look: Look;
@@ -55,7 +55,8 @@ export interface Results {
 }
 
 export type ToHost =
-  | { t: 'hello'; v: number; me: Profile }
+  /** `key` proves this is the same phone coming back. The host never passes it on. */
+  | { t: 'hello'; v: number; me: Profile; key: string }
   | { t: 'media'; face?: string; horn?: string }
   | { t: 'chat'; text: string }
   | { t: 'horn' }
@@ -105,6 +106,8 @@ export function cleanProfile(p: Partial<Profile> | undefined): Profile {
     lines: (Array.isArray(p?.lines) ? p.lines : []).slice(0, LIMITS.lines).map((l) => clean(l, LIMITS.line)).filter(Boolean),
   };
 }
+
+export const cleanKey = (s: unknown) => clean(s, 64);
 
 const FACE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
 const HORN = /^[A-Za-z0-9+/=]*$/;

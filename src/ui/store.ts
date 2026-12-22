@@ -12,7 +12,7 @@ function write(key: string, v: unknown) {
 export const DEFAULT_LINES = ['Served {name} a hot chaya', 'Sent {name} to the puncture shop', '{name} missed the last bus', 'Free coconut for {name}', 'Parked on {name}'];
 export const QUICK = ['Catch me!', 'Behind you!', 'Nice one!', 'Wait for me', 'Machaane!', 'One more round'];
 
-export interface Me extends Profile { face: string; hornClip: string }
+export interface Me extends Profile { key: string; face: string; hornClip: string }
 export interface Prefs { sound: boolean; mirror: boolean; auto: boolean; low: boolean }
 export interface Rule { name: string; settings: Settings }
 
@@ -20,9 +20,9 @@ const newId = () => (crypto.randomUUID ? crypto.randomUUID() : Array.from(crypto
 
 export const saved = {
   me(): Me {
-    const d: Me = { pid: newId(), name: '', look: { body: 0, paint: 0, hat: 1, horn: 0 }, lines: [...DEFAULT_LINES], face: '', hornClip: '' };
+    const d: Me = { pid: newId(), key: newId(), name: '', look: { body: 0, paint: 0, hat: 1, horn: 0 }, lines: [...DEFAULT_LINES], face: '', hornClip: '' };
     const m = { ...d, ...read<Partial<Me>>('me', {}) };
-    if (!read('me', null)) write('me', m);
+    if (!read<Partial<Me> | null>('me', null)?.key) write('me', m);
     return m;
   },
   setMe: (m: Me) => write('me', m),

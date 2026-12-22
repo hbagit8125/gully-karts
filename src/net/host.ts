@@ -7,10 +7,13 @@ import { Bot, BOT_NAMES } from '../game/bots';
 import { Match } from '../game/match';
 import { ALL_WEAPONS, DEFAULT_SETTINGS, DT, MAX_PLAYERS, NO_INPUT, type ArenaId, type Input, type ModeId, type ModifierId, type Phase, type Settings } from '../game/types';
 import { addressSnapshot, decodeInputs, decodePing, encodePing, encodeSnapshot, MSG } from './codec';
-import { cleanChat, cleanProfile, okFace, okHorn, VERSION, type FromHost, type Link, type Profile, type ResultRow, type Results, type RoomPlayer, type ToHost } from './protocol';
+import { cleanChat, cleanKey, cleanProfile, okFace, okHorn, VERSION, type FromHost, type Link, type Profile, type ResultRow, type Results, type RoomPlayer, type ToHost } from './protocol';
 
 interface Player extends RoomPlayer {
   link: Link | null;
+  key: string;
+  /** Playing in the same page that runs the room. */
+  local: boolean;
   face: string;
   hornClip: string;
   queue: { seq: number; input: Input }[];
@@ -61,7 +64,7 @@ export class HostSession {
   }
 
   /** A new connection. It becomes a player once it says hello. */
-  connect(link: Link, admin = false) {
+  connect(link: Link, admin = false, local = false) {
     let me: Player | null = null;
     link.onsure = (text) => {
       let m: ToHost;
@@ -69,7 +72,7 @@ export class HostSession {
       if (!m || typeof m !== 'object') return;
       if (!me) {
         if (m.t !== 'hello') return;
-        me = this.join(link, m, admin);
+        me = this.join(link, m, admin, local);
         return;
       }
       if (me.link === link) this.hear(me, m);
@@ -86,11 +89,17 @@ export class HostSession {
     link.onclose = () => { if (me && me.link === link) this.gone(me, false); };
   }
 
-  private join(link: Link, m: Extract<ToHost, { t: 'hello' }>, admin: boolean): Player | null {
+  private join(link: Link, m: Extract<ToHost, { t: 'hello' }>, admin: boolean, local: boolean): Player | null {
     const say = (f: FromHost) => link.sure(JSON.stringify(f));
     if (m.v !== VERSION) { say({ t: 'no', why: 'This phone has an older copy of the game. Refresh the page and try again.' }); return null; }
-    const profile = cleanProfile(m.me);
+    const profile = cleanProfile(m.me), key = cleanKey(m.key);
     let p = [...this.players.values()].find((o) => !o.bot && o.pid === profile.pid);
+    if (p && (!key || p.key !== key)) {
+      // Someone is using another player's id. They get a seat of their own, never that player's.
+      profile.pid = `${profile.pid.slice(0, 30)}-${Math.floor(this.rand() * 1e9).toString(36)}`;
+      p = undefined;
+    }
+    if (p?.local) { say({ t: 'no', why: 'This phone is already hosting the room in another tab.' }); return null; }
     if (p) {
       // Same phone coming back: hand over the seat, whatever state the old link was in.
       const old = p.link;
@@ -107,6 +116,8 @@ export class HostSession {
       if (this.players.size >= this.settings.maxPlayers && bot) this.drop(bot.slot);
       p = this.seat(profile, false);
       p.link = link;
+      p.key = key;
+      p.local = local;
       p.admin = admin;
       if (this.match && (this.phase === 'playing' || this.phase === 'countdown')) this.match.add({ slot: p.slot, team: p.team });
     }
@@ -126,7 +137,7 @@ export class HostSession {
     for (const o of this.players.values()) count[o.team]++;
     const p: Player = {
       ...profile, slot, bot, team: count[1] < count[0] ? 1 : 0, admin: false, away: false, ping: bot ? 0 : -1, points: 0,
-      link: null, face: '', hornClip: '', queue: [], seq: 0, last: NO_INPUT, starved: 0, owed: 0, pingSent: 0, chatAt: 0, driver: null, leftAt: 0,
+      link: null, key: '', local: false, face: '', hornClip: '', queue: [], seq: 0, last: NO_INPUT, starved: 0, owed: 0, pingSent: 0, chatAt: 0, driver: null, leftAt: 0,
     };
     if (bot) p.driver = new Bot(slot, 0.45 + this.rand() * 0.45, this.rand);
     this.players.set(slot, p);

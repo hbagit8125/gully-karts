@@ -80,7 +80,7 @@ export function App() {
 
   if (room && state?.status !== 'closed') {
     if (inMatch) return <Match game={g} prefs={prefs} setPrefs={setPrefs} onLeave={leave} />;
-    if (editing) return <Garage me={me} onChange={setMe} onBack={() => { setEditing(false); const m = named(); room.client.hello(m); room.client.send({ t: 'media', face: m.face, horn: m.hornClip }); }} />;
+    if (editing) return <Garage me={me} onChange={setMe} onBack={() => { setEditing(false); const m = named(); room.client.hello(m, m.key); room.client.send({ t: 'media', face: m.face, horn: m.hornClip }); }} />;
     return <Lobby game={g} practice={practice} onLeave={leave} onGarage={() => setEditing(true)} />;
   }
   const home = () => { setScreen('home'); setTrouble(null); if (location.hash) history.replaceState(null, '', location.pathname); };

@@ -8,6 +8,9 @@ import { HostSession } from './host';
 import { pair } from './loopback';
 import type { Link, Profile } from './protocol';
 
+/** A profile plus the secret that gets this phone its seat back. */
+export type Self = Profile & { key: string };
+
 export const CODE_LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ'; // no I, L or O: they look like 1 and 0
 export const makeCode = () => Array.from(crypto.getRandomValues(new Uint8Array(4)), (n) => CODE_LETTERS[n % CODE_LETTERS.length]).join('');
 export const cleanCode = (s: string) => s.toUpperCase().split('').filter((c) => CODE_LETTERS.includes(c)).join('').slice(0, 4);
@@ -95,14 +98,14 @@ async function rtcRoute(pc: RTCPeerConnection): Promise<string> {
   return out;
 }
 
-function seat(link: Link, me: Profile): Client {
+function seat(link: Link, me: Self): Client {
   const c = new Client(link);
-  c.hello(me);
+  c.hello(me, me.key);
   return c;
 }
 
 /** Opens a room on this phone and takes the first seat in it. */
-export async function hostRoom(me: Profile, online: boolean): Promise<Room> {
+export async function hostRoom(me: Self, online: boolean): Promise<Room> {
   let code = makeCode(), signals: Signals | null = null;
   if (online) for (let i = 0; ; i++) {
     signals = new Signals(peerName(code), true);
@@ -132,7 +135,7 @@ export async function hostRoom(me: Profile, online: boolean): Promise<Room> {
     };
   }
   const [mine, theirs] = pair();
-  host.connect(theirs, true);
+  host.connect(theirs, true, true);
   const client = seat(mine, me);
   // Browsers freeze a hidden page, so tell everyone the match is waiting rather than letting it stutter.
   const seen = () => host.pause(document.hidden);
@@ -150,7 +153,7 @@ export async function hostRoom(me: Profile, online: boolean): Promise<Room> {
 }
 
 /** Finds a room by its code and connects straight to the phone hosting it. */
-export async function joinRoom(code: string, me: Profile, step: (s: 'finding' | 'linking') => void): Promise<Room> {
+export async function joinRoom(code: string, me: Self, step: (s: 'finding' | 'linking') => void): Promise<Room> {
   step('finding');
   const s = new Signals(`gully-guest-${crypto.randomUUID()}`, false);
   await s.open();
@@ -180,7 +183,7 @@ export async function joinRoom(code: string, me: Profile, step: (s: 'finding' | 
 }
 
 /** Laptop server on the same network: no introductions needed. */
-export async function joinLan(me: Profile): Promise<Room> {
+export async function joinLan(me: Self): Promise<Room> {
   const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/play`);
   ws.binaryType = 'arraybuffer';
   const link: Link = {
