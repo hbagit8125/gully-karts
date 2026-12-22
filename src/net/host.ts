@@ -1,0 +1,401 @@
+/**
+ * Runs a room: who is in it, the rounds, and the real match. It works the same
+ * inside the host's browser and inside the laptop server, because it only talks through Links.
+ */
+import { ARENA_IDS } from '../game/arena';
+import { Bot, BOT_NAMES } from '../game/bots';
+import { Match } from '../game/match';
+import { ALL_WEAPONS, DEFAULT_SETTINGS, DT, MAX_PLAYERS, NO_INPUT, type ArenaId, type Input, type ModeId, type ModifierId, type Phase, type Settings } from '../game/types';
+import { addressSnapshot, decodeInputs, decodePing, encodePing, encodeSnapshot, MSG } from './codec';
+import { cleanChat, cleanProfile, okFace, okHorn, VERSION, type FromHost, type Link, type Profile, type ResultRow, type Results, type RoomPlayer, type ToHost } from './protocol';
+
+interface Player extends RoomPlayer {
+  link: Link | null;
+  face: string;
+  hornClip: string;
+  queue: { seq: number; input: Input }[];
+  seq: number;
+  last: Input;
+  starved: number;
+  owed: number;
+  pingSent: number;
+  chatAt: number;
+  driver: Bot | null;
+  leftAt: number;
+}
+
+const COUNTDOWN = 3.5;
+const RESULTS_SECONDS = 15;
+const SNAP_EVERY = 2;
+const POINTS = [10, 8, 6, 5, 4, 3, 2, 1];
+const REJOIN_MS = 120_000;
+
+export interface HostOptions {
+  code: string;
+  now?: () => number;
+  rand?: () => number;
+}
+
+export class HostSession {
+  readonly players = new Map<number, Player>();
+  settings: Settings = { ...DEFAULT_SETTINGS };
+  phase: Phase = 'lobby';
+  match: Match | null = null;
+  paused = false;
+  bytesOut = 0;
+  private round = 0;
+  private wait = 0;
+  private acc = 0;
+  private lastNow = 0;
+  private lastPing = 0;
+  private grudges = new Map<string, number>();
+  private lastArena: ArenaId | null = null;
+  private now: () => number;
+  private rand: () => number;
+  private closed = false;
+
+  constructor(private opts: HostOptions) {
+    this.now = opts.now ?? (() => performance.now());
+    this.rand = opts.rand ?? Math.random;
+    this.lastNow = this.now();
+  }
+
+  /** A new connection. It becomes a player once it says hello. */
+  connect(link: Link, admin = false) {
+    let me: Player | null = null;
+    link.onsure = (text) => {
+      let m: ToHost;
+      try { m = JSON.parse(text); } catch { return; }
+      if (!m || typeof m !== 'object') return;
+      if (!me) {
+        if (m.t !== 'hello') return;
+        me = this.join(link, m, admin);
+        return;
+      }
+      if (me.link === link) this.hear(me, m);
+    };
+    link.onfast = (data) => {
+      if (!me || me.link !== link || !data.length) return;
+      if (data[0] === MSG.INPUT) this.queueInputs(me, data);
+      else if (data[0] === MSG.PING) link.fast(encodePing(MSG.PONG, decodePing(data)));
+      else if (data[0] === MSG.PONG) {
+        const p = Math.max(0, this.now() - decodePing(data));
+        me.ping = me.ping < 0 ? p : me.ping * 0.7 + p * 0.3;
+      }
+    };
+    link.onclose = () => { if (me && me.link === link) this.gone(me, false); };
+  }
+
+  private join(link: Link, m: Extract<ToHost, { t: 'hello' }>, admin: boolean): Player | null {
+    const say = (f: FromHost) => link.sure(JSON.stringify(f));
+    if (m.v !== VERSION) { say({ t: 'no', why: 'This phone has an older copy of the game. Refresh the page and try again.' }); return null; }
+    const profile = cleanProfile(m.me);
+    let p = [...this.players.values()].find((o) => !o.bot && o.pid === profile.pid);
+    if (p) {
+      // Same phone coming back: hand over the seat, whatever state the old link was in.
+      const old = p.link;
+      p.link = link;
+      p.away = false;
+      p.driver = null;
+      p.queue = [];
+      p.seq = 0;
+      Object.assign(p, profile);
+      if (old && old !== link) old.close();
+    } else {
+      if (this.people().length >= this.settings.maxPlayers) { say({ t: 'no', why: `The room is full (${this.settings.maxPlayers} players).` }); return null; }
+      const bot = [...this.players.values()].find((o) => o.bot);
+      if (this.players.size >= this.settings.maxPlayers && bot) this.drop(bot.slot);
+      p = this.seat(profile, false);
+      p.link = link;
+      p.admin = admin;
+      if (this.match && (this.phase === 'playing' || this.phase === 'countdown')) this.match.add({ slot: p.slot, team: p.team });
+    }
+    say({ t: 'welcome', slot: p.slot, code: this.opts.code });
+    for (const o of this.players.values()) if (o.face || o.hornClip) say({ t: 'media', slot: o.slot, face: o.face, horn: o.hornClip });
+    this.shareRoom();
+    if (this.match && this.lastArena && (this.phase === 'playing' || this.phase === 'countdown')) {
+      say({ t: 'round', arena: this.lastArena, round: this.round, rounds: this.settings.rounds, settings: this.settings, startsIn: Math.max(0, this.wait) });
+    }
+    return p;
+  }
+
+  private seat(profile: Profile, bot: boolean): Player {
+    let slot = 0;
+    while (this.players.has(slot)) slot++;
+    const count = [0, 0];
+    for (const o of this.players.values()) count[o.team]++;
+    const p: Player = {
+      ...profile, slot, bot, team: count[1] < count[0] ? 1 : 0, admin: false, away: false, ping: bot ? 0 : -1, points: 0,
+      link: null, face: '', hornClip: '', queue: [], seq: 0, last: NO_INPUT, starved: 0, owed: 0, pingSent: 0, chatAt: 0, driver: null, leftAt: 0,
+    };
+    if (bot) p.driver = new Bot(slot, 0.45 + this.rand() * 0.45, this.rand);
+    this.players.set(slot, p);
+    return p;
+  }
+
+  private people() {
+    return [...this.players.values()].filter((p) => !p.bot);
+  }
+
+  private gone(p: Player, forGood: boolean) {
+    p.link = null;
+    p.away = true;
+    p.leftAt = this.now();
+    if (forGood || this.phase === 'lobby') this.drop(p.slot);
+    else p.driver = new Bot(p.slot, 0.5, this.rand); // keeps the kart moving until they are back
+    this.shareRoom();
+  }
+
+  private drop(slot: number) {
+    this.players.delete(slot);
+    this.match?.remove(slot);
+  }
+
+  private hear(p: Player, m: ToHost) {
+    switch (m.t) {
+      case 'hello': Object.assign(p, cleanProfile(m.me), { pid: p.pid }); this.shareRoom(); break;
+      case 'media': {
+        if (m.face !== undefined && okFace(m.face)) p.face = m.face;
+        if (m.horn !== undefined && okHorn(m.horn)) p.hornClip = m.horn;
+        this.share({ t: 'media', slot: p.slot, face: p.face, horn: p.hornClip });
+        break;
+      }
+      case 'chat': {
+        const text = cleanChat(m.text), now = this.now();
+        if (!text || now - p.chatAt < 500) return;
+        p.chatAt = now;
+        this.share({ t: 'chat', slot: p.slot, text });
+        break;
+      }
+      case 'horn': {
+        const now = this.now();
+        if (now - p.chatAt < 400) return;
+        p.chatAt = now;
+        this.share({ t: 'horn', slot: p.slot });
+        break;
+      }
+      case 'team': if (this.phase === 'lobby' && (m.team === 0 || m.team === 1)) { p.team = m.team; this.shareRoom(); } break;
+      case 'leave': this.gone(p, true); break;
+      default: if (p.admin) this.command(m); 
+    }
+  }
+
+  private command(m: ToHost) {
+    if (m.t === 'set' && this.phase === 'lobby') { this.settings = mergeSettings(this.settings, m.settings); this.shareRoom(); }
+    else if (m.t === 'start' && this.phase === 'lobby') this.start();
+    else if (m.t === 'next' && this.phase === 'results') this.wait = 0;
+    else if (m.t === 'next' && this.phase === 'podium') this.toLobby();
+    else if (m.t === 'stop' && this.phase !== 'lobby') this.toLobby();
+    else if (m.t === 'kick') {
+      const p = this.players.get(m.slot);
+      if (p && !p.admin && !p.bot) { this.tell(p, { t: 'bye', why: 'The host removed you from the room.' }); const l = p.link; this.gone(p, true); l?.close(); }
+    }
+  }
+
+  private start() {
+    this.round = 0;
+    for (const p of this.players.values()) p.points = 0;
+    if (this.settings.bots) {
+      const names = BOT_NAMES.slice().sort(() => this.rand() - 0.5);
+      while (this.players.size < this.settings.maxPlayers) {
+        this.seat({ pid: '', name: names.pop() ?? 'Bot', lines: [], look: { body: Math.floor(this.rand() * 3), paint: Math.floor(this.rand() * 10), hat: Math.floor(this.rand() * 7), horn: Math.floor(this.rand() * 6) } }, true);
+      }
+    }
+    if (this.settings.mode === 'team') this.balance();
+    this.nextRound();
+  }
+
+  /** Moves bots, never people, to even out the teams. */
+  private balance() {
+    const all = [...this.players.values()];
+    for (const b of all.filter((p) => p.bot)) {
+      const c = [0, 1].map((t) => all.filter((p) => p !== b && p.team === t).length);
+      b.team = c[0] <= c[1] ? 0 : 1;
+    }
+  }
+
+  private nextRound() {
+    this.round++;
+    const pick = this.settings.arena;
+    const others = ARENA_IDS.filter((a) => a !== this.lastArena);
+    const arena = pick !== 'random' && this.settings.rounds === 1 ? pick
+      : pick !== 'random' && this.round === 1 ? pick : others[Math.floor(this.rand() * others.length)];
+    this.lastArena = arena;
+    this.grudges.clear();
+    this.match = new Match(this.settings, arena, [...this.players.values()].map((p) => ({ slot: p.slot, team: p.team })), Math.floor(this.rand() * 1e9));
+    for (const p of this.players.values()) { p.queue = []; p.owed = 0; p.starved = 0; }
+    this.phase = 'countdown';
+    this.wait = COUNTDOWN;
+    this.shareRoom();
+    this.share({ t: 'round', arena, round: this.round, rounds: this.settings.rounds, settings: this.settings, startsIn: COUNTDOWN });
+  }
+
+  private endRound() {
+    const m = this.match!;
+    const teams = m.teamScores();
+    const order = m.ranking();
+    if (this.settings.mode === 'team') order.sort((a, b) => teams[b.team] - teams[a.team] || b.score - a.score);
+    order.forEach((k, i) => { const p = this.players.get(k.slot); if (p) p.points += POINTS[i] ?? 0; });
+    const rows: ResultRow[] = order.flatMap((k) => {
+      const p = this.players.get(k.slot);
+      return p ? [{ slot: k.slot, pid: p.pid, name: p.name, bot: p.bot, team: k.team, score: k.score, smashes: k.smashes, deaths: k.deaths, points: p.points }] : [];
+    });
+    const results: Results = {
+      id: `${this.opts.code}-${Math.floor(this.rand() * 1e9).toString(36)}`, at: Date.now(), mode: this.settings.mode, arena: this.lastArena!, round: this.round, rounds: this.settings.rounds, rows,
+      grudges: [...this.grudges].map(([k, n]) => { const [a, b] = k.split('>'); return [a, b, n]; }),
+    };
+    this.phase = 'results';
+    this.wait = RESULTS_SECONDS;
+    this.shareRoom();
+    this.share({ t: 'results', results, nextIn: RESULTS_SECONDS });
+  }
+
+  private afterResults() {
+    if (this.round < this.settings.rounds) { this.nextRound(); return; }
+    if (this.settings.rounds > 1 && this.phase === 'results') {
+      this.phase = 'podium';
+      const rows = [...this.players.values()].sort((a, b) => b.points - a.points)
+        .map((p) => ({ slot: p.slot, pid: p.pid, name: p.name, bot: p.bot, team: p.team, score: p.points, smashes: 0, deaths: 0, points: p.points }));
+      this.shareRoom();
+      this.share({ t: 'podium', rows });
+      this.wait = 30;
+      return;
+    }
+    this.toLobby();
+  }
+
+  private toLobby() {
+    this.phase = 'lobby';
+    this.match = null;
+    for (const p of [...this.players.values()]) if (p.bot || p.away) this.players.delete(p.slot);
+    this.shareRoom();
+  }
+
+  pause(on: boolean) {
+    if (this.paused === on || this.closed) return;
+    this.paused = on;
+    this.lastNow = this.now();
+    this.shareRoom();
+  }
+
+  close(why = 'The host closed the room.') {
+    if (this.closed) return;
+    this.share({ t: 'bye', why });
+    this.closed = true;
+  }
+
+  /** Call often. Runs as many 60ths of a second as have passed. */
+  update() {
+    const now = this.now();
+    const gap = Math.min(0.25, (now - this.lastNow) / 1000);
+    this.lastNow = now;
+    if (this.closed) return;
+    if (now - this.lastPing > 1000) {
+      this.lastPing = now;
+      for (const p of this.players.values()) p.link?.fast(encodePing(MSG.PING, now));
+      for (const p of [...this.players.values()]) if (p.away && now - p.leftAt > REJOIN_MS && !p.bot) this.drop(p.slot);
+      this.shareRoom();
+    }
+    if (this.paused || this.phase === 'lobby') return;
+    this.acc += gap;
+    while (this.acc >= DT) { this.acc -= DT; this.tick(); }
+  }
+
+  private tick() {
+    if (this.phase === 'results' || this.phase === 'podium') {
+      this.wait -= DT;
+      if (this.wait <= 0) this.afterResults();
+      return;
+    }
+    const m = this.match;
+    if (!m) return;
+    if (this.phase === 'countdown') {
+      this.wait -= DT;
+      for (const p of this.players.values()) this.take(p); // keep the queues short while waiting
+      m.tick++;
+      if (this.wait <= 0) { this.phase = 'playing'; this.shareRoom(); }
+    } else {
+      const bots = new Map<number, Input>();
+      for (const p of this.players.values()) {
+        if (p.driver) bots.set(p.slot, p.driver.input(m));
+        else for (const i of this.take(p)) m.drive(p.slot, i);
+      }
+      m.step(bots);
+      const list = m.takeEvents();
+      for (const e of list) if (e.t === 'smash' && e.by >= 0) {
+        const a = this.players.get(e.by), b = this.players.get(e.to);
+        if (a && b && !a.bot && !b.bot) { const k = `${a.pid}>${b.pid}`; this.grudges.set(k, (this.grudges.get(k) ?? 0) + 1); }
+      }
+      if (list.length) this.share({ t: 'ev', tick: m.tick, list });
+    }
+    if (m.tick % SNAP_EVERY === 0) {
+      const shared = encodeSnapshot(m, this.phase === 'playing');
+      for (const p of this.players.values()) {
+        if (!p.link) continue;
+        const b = addressSnapshot(shared, p.seq, m.karts.get(p.slot));
+        this.bytesOut += b.length;
+        p.link.fast(b);
+      }
+    }
+    if (m.over && this.phase === 'playing') this.endRound();
+  }
+
+  private queueInputs(p: Player, data: Uint8Array) {
+    for (const i of decodeInputs(data)) {
+      if (i.seq <= p.seq || p.queue.some((q) => q.seq === i.seq)) continue;
+      p.queue.push(i);
+    }
+    p.queue.sort((a, b) => a.seq - b.seq);
+    if (p.queue.length > 30) { p.queue.splice(0, p.queue.length - 4); }
+  }
+
+  /**
+   * Controls to apply this tick. Normally one. When a phone's message is late its last
+   * controls repeat, and the late ones are then skipped so its kart gets no extra time.
+   */
+  private take(p: Player): Input[] {
+    const out: Input[] = [];
+    while (p.owed > 0 && p.queue.length > 2) { p.seq = p.queue.shift()!.seq; p.owed--; }
+    const next = () => { const q = p.queue.shift()!; p.seq = q.seq; p.last = q.input; p.starved = 0; out.push(q.input); };
+    if (p.queue.length) {
+      next();
+      if (p.queue.length > 6) next();
+    } else if (p.link) {
+      p.starved++;
+      p.owed = Math.min(p.owed + 1, 20);
+      out.push(p.starved < 20 ? p.last : NO_INPUT);
+    }
+    return out;
+  }
+
+  private tell(p: Player, m: FromHost) {
+    p.link?.sure(JSON.stringify(m));
+  }
+  private share(m: FromHost) {
+    const s = JSON.stringify(m);
+    for (const p of this.players.values()) p.link?.sure(s);
+  }
+  private shareRoom() {
+    this.share({
+      t: 'room', settings: this.settings, phase: this.phase, paused: this.paused,
+      players: [...this.players.values()].map(({ slot, pid, name, look, lines, team, bot, admin, away, ping, points }) => ({ slot, pid, name, look, lines, team, bot, admin, away, ping: Math.round(ping), points })),
+    });
+  }
+}
+
+const oneOf = <T,>(list: readonly T[], v: unknown, d: T) => (list.includes(v as T) ? (v as T) : d);
+
+export function mergeSettings(old: Settings, n: Partial<Settings> | undefined): Settings {
+  const s = { ...old, ...(n ?? {}) };
+  const weapons = ALL_WEAPONS.filter((w) => Array.isArray(s.weapons) && s.weapons.includes(w));
+  return {
+    mode: oneOf<ModeId>(['ffa', 'team', 'crown'], s.mode, old.mode),
+    arena: oneOf<ArenaId | 'random'>([...ARENA_IDS, 'random'], s.arena, old.arena),
+    minutes: oneOf([1, 2, 3, 5], s.minutes, old.minutes),
+    maxPlayers: Math.max(2, Math.min(MAX_PLAYERS, Math.round(Number(s.maxPlayers)) || old.maxPlayers)),
+    bots: s.bots === true,
+    weapons: weapons.length ? weapons : old.weapons,
+    modifiers: (['tiny', 'speed', 'lowgrav', 'slippy'] as ModifierId[]).filter((m) => Array.isArray(s.modifiers) && s.modifiers.includes(m)),
+    rounds: oneOf([1, 3, 5], s.rounds, old.rounds),
+  };
+}

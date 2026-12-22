@@ -1,0 +1,180 @@
+import { describe, expect, it } from 'vitest';
+import { Bot } from '../src/game/bots';
+import { rng } from '../src/game/match';
+import { NO_INPUT } from '../src/game/types';
+import { Client } from '../src/net/client';
+import { decodeInputs, encodeInputs, roundInput } from '../src/net/codec';
+import { HostSession } from '../src/net/host';
+import { pair, type Weather } from '../src/net/loopback';
+import type { Results } from '../src/net/protocol';
+
+/** A room on a pretend clock, so minutes of play run in a moment and always the same way. */
+class Sim {
+  t = 1000;
+  jobs: { at: number; f: () => void }[] = [];
+  rand = rng(42);
+  now = () => this.t;
+  weather = (delay: number, jitter: number, loss: number): Weather => ({ delay, jitter, loss, now: this.now, rand: this.rand, later: (f, ms) => { this.jobs.push({ at: this.t + ms, f }); } });
+  host = new HostSession({ code: 'TESTS', now: this.now, rand: this.rand });
+  clients: Client[] = [];
+  drivers: Bot[] = [];
+
+  join(name: string, w: Weather, admin = false) {
+    const [mine, theirs] = pair(w);
+    this.host.connect(theirs, admin);
+    const c = new Client(mine, this.now);
+    c.hello({ pid: `p-${name}`, name, look: { body: 0, paint: 0, hat: 0, horn: 0 }, lines: [] });
+    this.clients.push(c);
+    return Object.assign(c, { mine });
+  }
+  run(ms: number, each?: () => void) {
+    for (const end = this.t + ms; this.t < end;) {
+      this.t += 1000 / 60;
+      const due = this.jobs.filter((j) => j.at <= this.t).sort((a, b) => a.at - b.at);
+      this.jobs = this.jobs.filter((j) => j.at > this.t);
+      for (const j of due) j.f();
+      this.host.update();
+      for (const c of this.clients) c.update(() => {
+        const s = c.state.slot;
+        if (!this.host.match || s < 0 || this.host.phase !== 'playing') return NO_INPUT;
+        return (this.drivers[s] ??= new Bot(s, 0.8, this.rand)).input(this.host.match);
+      });
+      each?.();
+    }
+  }
+}
+
+const pct = (a: number[], p: number) => a.slice().sort((x, y) => x - y)[Math.floor(a.length * p)];
+
+it('controls survive the trip and repeat recent ones in case of loss', () => {
+  const list = [{ steer: -1, throttle: 1, fire: true }, { steer: 0.5, throttle: -1, fire: false }, { steer: 0, throttle: 0, fire: true }].map(roundInput);
+  expect(decodeInputs(encodeInputs(9, list))).toEqual(list.map((input, i) => ({ seq: 7 + i, input })));
+});
+
+describe('12 phones on one hotspot', () => {
+  for (const [name, d, j, l] of [['good', 2, 6, 0.005], ['poor', 8, 45, 0.04]] as const) {
+    it(`a full round in ${name} Wi-Fi stays smooth`, () => {
+      const s = new Sim();
+      for (let i = 0; i < 12; i++) s.join(`P${i}`, i ? s.weather(d, j, l) : s.weather(0, 0, 0), i === 0);
+      s.run(300);
+      s.clients[0].send({ t: 'set', settings: { maxPlayers: 12, minutes: 2, arena: 'gully' } });
+      s.run(1300);
+      // The room starts at 8 places, so the last four had to wait for the host to raise it.
+      s.clients = s.clients.filter((c) => c.state.status === 'in');
+      expect(s.clients.length).toBe(8);
+      for (let i = s.clients.length; i < 12; i++) s.join(`Q${i}`, s.weather(d, j, l));
+      s.run(500);
+      expect(s.host.players.size).toBe(12);
+      s.clients[0].send({ t: 'start' });
+      s.run(4500);
+      const fixes: number[] = [], jumps: number[] = [];
+      const seen = new Map<string, { x: number; z: number }>();
+      const bytes = s.host.bytesOut, t0 = s.t;
+      s.run(110_000, () => {
+        for (const c of s.clients.slice(1)) {
+          fixes.push(c.lastFix);
+          const f = c.frame();
+          for (const k of f?.karts ?? []) {
+            const key = `${c.state.slot}:${k.slot}`, was = seen.get(key);
+            if (was && k.alive) { const m = Math.hypot(k.x - was.x, k.z - was.z); if (m < 12) jumps.push(m); }
+            if (k.alive) seen.set(key, { x: k.x, z: k.z }); else seen.delete(key);
+          }
+        }
+      });
+      const rate = (s.host.bytesOut - bytes) / ((s.t - t0) / 1000) / 1000;
+      const ping = Math.max(...s.clients.slice(1).map((c) => c.ping));
+      console.log(`${name}: own-kart correction p50 ${pct(fixes, 0.5).toFixed(3)} p95 ${pct(fixes, 0.95).toFixed(3)} p99 ${pct(fixes, 0.99).toFixed(2)} m; per-frame move p50 ${pct(jumps, 0.5).toFixed(2)} p99.9 ${pct(jumps, 0.999).toFixed(2)} m; host sends ${rate.toFixed(0)} KB/s; worst ping ${ping.toFixed(0)} ms`);
+      expect(pct(fixes, 0.5)).toBeLessThan(name === 'good' ? 0.05 : 0.2);
+      expect(pct(fixes, 0.95)).toBeLessThan(name === 'good' ? 0.5 : 1);
+      expect(pct(jumps, 0.999)).toBeLessThan(1.6);
+      s.run(12_000);
+      const r = s.clients.map((c) => c.state.results?.id);
+      expect(new Set(r).size).toBe(1);
+      expect(r[0]).toBeTruthy();
+      expect(s.clients[3].state.results!.grudges.length).toBeGreaterThan(5);
+    }, 120_000);
+  }
+});
+
+describe('rooms', () => {
+  const small = () => {
+    const s = new Sim(), w = s.weather(3, 5, 0);
+    const a = s.join('Asha', s.weather(0, 0, 0), true), b = s.join('Biju', w);
+    s.run(200);
+    return { s, w, a, b };
+  };
+
+  it('keeps your seat and score when your phone drops out and comes back', () => {
+    const { s, w, a, b } = small();
+    a.send({ t: 'start' });
+    s.run(6000);
+    const slot = b.state.slot;
+    s.host.match!.karts.get(slot)!.score = 7;
+    b.mine.close();
+    s.run(2000);
+    expect(s.host.players.get(slot)!.away).toBe(true);
+    const again = s.join('Biju', w);
+    s.run(1000);
+    expect(again.state.slot).toBe(slot);
+    expect(again.state.arena).toBe('gully');
+    expect(s.host.match!.karts.get(slot)!.score).toBeGreaterThanOrEqual(7);
+  });
+  it('only the host can change settings or start', () => {
+    const { s, b } = small();
+    b.send({ t: 'set', settings: { minutes: 5 } });
+    b.send({ t: 'start' });
+    s.run(200);
+    expect(s.host.settings.minutes).toBe(3);
+    expect(s.host.phase).toBe('lobby');
+  });
+  it('turns away a player when the room is full, in words', () => {
+    const { s, w, a } = small();
+    a.send({ t: 'set', settings: { maxPlayers: 2 } });
+    s.run(100);
+    const c = s.join('Cyril', w);
+    s.run(200);
+    expect(c.state.status).toBe('closed');
+    expect(c.state.why).toContain('full');
+  });
+  it('ignores rubbish and trims long text', () => {
+    const { s, a, b } = small();
+    const got: string[] = [];
+    a.onChat = (_, t) => got.push(t);
+    b.mine.sure('not json');
+    b.mine.sure('null');
+    b.mine.fast(new Uint8Array([1, 0]));
+    b.mine.fast(new Uint8Array([1, 0, 0, 0, 9, 200]));
+    b.send({ t: 'chat', text: 'x'.repeat(500) });
+    b.send({ t: 'media', face: 'javascript:alert(1)' });
+    s.run(300);
+    expect(got[0].length).toBe(120);
+    expect(s.host.players.get(1)!.face).toBe('');
+  });
+  it('plays a three-round tournament to a podium and back to the lobby', () => {
+    const { s, a } = small();
+    a.send({ t: 'set', settings: { rounds: 3, minutes: 1, arena: 'random' } });
+    a.send({ t: 'start' });
+    const arenas = new Set<string>();
+    let last: Results | null = null;
+    s.run(3 * 82_000, () => { if (a.state.arena) arenas.add(a.state.arena); last = a.state.results ?? last; });
+    expect(arenas.size).toBeGreaterThan(1);
+    expect(last!.round).toBe(3);
+    expect(a.state.podium!.length).toBe(8);
+    expect(a.state.podium![0].points).toBeGreaterThanOrEqual(a.state.podium![1].points);
+    s.run(31_000);
+    expect(a.state.phase).toBe('lobby');
+    expect(s.host.players.size).toBe(2);
+  }, 60_000);
+  it('stops the clock while the host is away', () => {
+    const { s, a } = small();
+    a.send({ t: 'start' });
+    s.run(6000);
+    const left = s.host.match!.timeLeft;
+    s.host.pause(true);
+    s.run(5000);
+    expect(s.host.match!.timeLeft).toBe(left);
+    s.host.pause(false);
+    s.run(1000);
+    expect(s.host.match!.timeLeft).toBeLessThan(left);
+  });
+});
