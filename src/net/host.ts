@@ -21,10 +21,10 @@ interface Player extends RoomPlayer {
   last: Input;
   starved: number;
   owed: number;
-  pingSent: number;
   chatAt: number;
   driver: Bot | null;
   leftAt: number;
+  heardAt: number;
 }
 
 const COUNTDOWN = 3.5;
@@ -32,6 +32,8 @@ const RESULTS_SECONDS = 15;
 const SNAP_EVERY = 2;
 const POINTS = [10, 8, 6, 5, 4, 3, 2, 1];
 const REJOIN_MS = 120_000;
+/** A phone this quiet has died, frozen or walked out of range, even if the browser hasn't noticed yet. */
+const SILENT_MS = 5000;
 
 export interface HostOptions {
   code: string;
@@ -75,10 +77,11 @@ export class HostSession {
         me = this.join(link, m, admin, local);
         return;
       }
-      if (me.link === link) this.hear(me, m);
+      if (me.link === link) { this.awake(me); this.hear(me, m); }
     };
     link.onfast = (data) => {
       if (!me || me.link !== link || !data.length) return;
+      this.awake(me);
       if (data[0] === MSG.INPUT) this.queueInputs(me, data);
       else if (data[0] === MSG.PING) link.fast(encodePing(MSG.PONG, decodePing(data)));
       else if (data[0] === MSG.PONG) {
@@ -104,6 +107,7 @@ export class HostSession {
       // Same phone coming back: hand over the seat, whatever state the old link was in.
       const old = p.link;
       p.link = link;
+      p.heardAt = this.now();
       p.away = false;
       p.driver = null;
       p.queue = [];
@@ -137,11 +141,21 @@ export class HostSession {
     for (const o of this.players.values()) count[o.team]++;
     const p: Player = {
       ...profile, slot, bot, team: count[1] < count[0] ? 1 : 0, admin: false, away: false, ping: bot ? 0 : -1, points: 0,
-      link: null, key: '', local: false, face: '', hornClip: '', queue: [], seq: 0, last: NO_INPUT, starved: 0, owed: 0, pingSent: 0, chatAt: 0, driver: null, leftAt: 0,
+      link: null, key: '', local: false, face: '', hornClip: '', queue: [], seq: 0, last: NO_INPUT, starved: 0, owed: 0, chatAt: 0, driver: null, leftAt: 0, heardAt: this.now(),
     };
     if (bot) p.driver = new Bot(slot, 0.45 + this.rand() * 0.45, this.rand);
     this.players.set(slot, p);
     return p;
+  }
+
+  /** Any message proves a player is there; one who had gone quiet takes their kart back from the bot. */
+  private awake(p: Player) {
+    p.heardAt = this.now();
+    if (!p.away) return;
+    p.away = false;
+    p.driver = null;
+    p.queue = [];
+    this.shareRoom();
   }
 
   private people() {
@@ -158,6 +172,8 @@ export class HostSession {
   }
 
   private drop(slot: number) {
+    const p = this.players.get(slot);
+    if (p && (p.face || p.hornClip)) this.share({ t: 'media', slot, face: '', horn: '' });
     this.players.delete(slot);
     this.match?.remove(slot);
   }
@@ -278,7 +294,7 @@ export class HostSession {
   private toLobby() {
     this.phase = 'lobby';
     this.match = null;
-    for (const p of [...this.players.values()]) if (p.bot || p.away) this.players.delete(p.slot);
+    for (const p of [...this.players.values()]) if (p.bot || p.away) { const l = p.link; this.drop(p.slot); l?.close(); }
     this.shareRoom();
   }
 
@@ -303,8 +319,11 @@ export class HostSession {
     if (this.closed) return;
     if (now - this.lastPing > 1000) {
       this.lastPing = now;
-      for (const p of this.players.values()) p.link?.fast(encodePing(MSG.PING, now));
-      for (const p of [...this.players.values()]) if (p.away && now - p.leftAt > REJOIN_MS && !p.bot) this.drop(p.slot);
+      for (const p of this.players.values()) {
+        p.link?.fast(encodePing(MSG.PING, now));
+        if (p.link && !p.local && !p.away && now - p.heardAt > SILENT_MS) { p.away = true; p.leftAt = now; p.driver = new Bot(p.slot, 0.5, this.rand); }
+      }
+      for (const p of [...this.players.values()]) if (p.away && now - p.leftAt > REJOIN_MS && !p.bot) { const l = p.link; this.drop(p.slot); l?.close(); }
       this.shareRoom();
     }
     if (this.paused || this.phase === 'lobby') return;

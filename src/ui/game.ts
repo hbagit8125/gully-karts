@@ -8,7 +8,9 @@ import { DEFAULT_LINES, saved, type Me } from './store';
 
 export interface FeedItem { id: number; by: string; to: string; how: WeaponId | 'fall'; mine: boolean }
 export interface Note { id: number; slot: number; text: string; at: number }
-export interface Banner { id: number; kind: 'smashed' | 'did'; slot: number; name: string; line: string }
+export interface Banner { id: number; slot: number; name: string; line: string }
+/** How you were last smashed. By your own blast, by falling, or by someone. */
+export interface Death { why: 'fall' | 'own' | 'smashed'; slot: number; name: string; line: string }
 export interface Hud {
   hp: number; alive: boolean; weapon: WeaponId | null; ammo: number; timeLeft: number; live: boolean; rank: number;
   rows: { slot: number; name: string; score: number; team: 0 | 1; crown: boolean }[];
@@ -26,7 +28,9 @@ export class Game {
   hud: Hud = EMPTY;
   feed: FeedItem[] = [];
   chat: Note[] = [];
+  /** The last driver you smashed, shown for a moment. */
   banner: Banner | null = null;
+  death: Death | null = null;
   version = 0;
   me: Me;
   /** Menu backdrop framing: how far to push the kart sideways and up, and how close. */
@@ -63,7 +67,7 @@ export class Game {
 
   enter(room: Room) {
     this.room = room;
-    this.chat = []; this.feed = []; this.banner = null; this.hud = EMPTY;
+    this.chat = []; this.feed = []; this.banner = null; this.death = null; this.hud = EMPTY;
     const c = room.client;
     c.onState = () => { this.sync(); this.changed(); };
     c.onEvents = (l) => l.forEach((e) => this.event(e));
@@ -97,7 +101,7 @@ export class Game {
     if (s.arena && s.phase !== 'lobby' && (s.arena !== this.lastArena || s.round !== this.lastRound)) {
       this.lastArena = s.arena; this.lastRound = s.round;
       this.stage.setArena(s.arena);
-      this.feed = []; this.banner = null; this.lastCount = 0;
+      this.feed = []; this.banner = null; this.death = null; this.lastCount = 0;
       void this.awake(true);
     }
     if (s.phase === 'lobby' && this.lastArena) { this.lastArena = null; void this.awake(false); }
@@ -124,10 +128,10 @@ export class Game {
     this.feed = [...this.feed, { id: this.ids++, by: by?.name ?? '', to: to.name, how: e.how, mine: e.by === s.slot || e.to === s.slot }].slice(-4);
     const lines = by?.lines.length ? by.lines : DEFAULT_LINES;
     const line = by ? lines[e.line % lines.length].replaceAll('{name}', to.name) : '';
-    if (e.to === s.slot) { this.deadAt = performance.now(); this.banner = { id: this.ids++, kind: 'smashed', slot: e.by, name: by?.name ?? '', line }; navigator.vibrate?.(180); }
+    if (e.to === s.slot) { this.deadAt = performance.now(); this.banner = null; this.death = { why: by ? 'smashed' : e.how === 'fall' ? 'fall' : 'own', slot: e.by, name: by?.name ?? '', line }; navigator.vibrate?.(180); }
     else if (e.by === s.slot) {
       const id = this.ids++;
-      this.banner = { id, kind: 'did', slot: e.to, name: to.name, line };
+      this.banner = { id, slot: e.to, name: to.name, line };
       setTimeout(() => { if (this.banner?.id === id) { this.banner = null; this.changed(); } }, 2400);
       navigator.vibrate?.(40);
     }
@@ -170,7 +174,7 @@ export class Game {
     for (const r of rows) teams[r.team] += r.score;
     const count = s.phase === 'countdown' ? Math.max(1, Math.ceil((s.startsAt - now) / 1000 - 0.5)) : 0;
     if (count !== this.lastCount) { if (count > 0 && count <= 3) sound.play('count'); else if (!count && this.lastCount) sound.play('go'); this.lastCount = count; }
-    if (me?.alive && this.banner?.kind === 'smashed' && now - this.deadAt > 700) this.banner = null;
+    if (me?.alive && now - this.deadAt > 700) this.death = null;
     this.hud = {
       hp: me?.hp ?? 0, alive: me?.alive ?? true, weapon: me?.weapon ?? null, ammo: me?.ammo ?? 0, timeLeft: f.timeLeft, live: f.live,
       rank: rows.findIndex((r) => r.slot === s.slot) + 1, rows, teams, ping: Math.round(c.ping), count,

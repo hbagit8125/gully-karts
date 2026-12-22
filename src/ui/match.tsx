@@ -64,17 +64,17 @@ export function Match({ game, prefs, setPrefs, onLeave }: { game: Game; prefs: P
           <IconButton icon="chat" label="Chat" onClick={() => setTalk(true)} />
           <IconButton icon="menu" label="Menu" onClick={() => setMenu(true)} />
         </div>
-        <ul className="feed">{game.feed.map((f) => <li key={f.id} className={f.mine ? 'mine' : ''}>{f.by ? <><b>{f.by}</b><Icon n={f.how} s={18} /><b>{f.to}</b></> : <><b>{f.to}</b> fell off</>}</li>)}</ul>
+        <ul className="feed">{game.feed.map((f) => <li key={f.id} className={f.mine ? 'mine' : ''}>{f.by ? <><b>{f.by}</b><Icon n={f.how} s={18} /><b>{f.to}</b></> : <><b>{f.to}</b> {f.how === 'fall' ? 'fell off' : 'blew up'}</>}</li>)}</ul>
         <ul className="notes" aria-live="polite">{notes.slice(-3).map((n) => <li key={n.id}><b>{st.players.find((p) => p.slot === n.slot)?.name}</b> {n.text}</li>)}</ul>
       </div>
 
       {h.count > 0 && <div className="mid count"><p className="big" key={h.count}>{h.count}</p><p>{MODE[st.settings!.mode].name} on {ARENA[st.arena!]}{st.rounds > 1 && `, round ${st.round} of ${st.rounds}`}</p></div>}
-      {game.banner?.kind === 'did' && <div className="mid did" key={game.banner.id}><p>You smashed <b>{game.banner.name}</b></p><p className="line">{game.banner.line}</p></div>}
-      {!h.alive && h.live && <div className="mid smashed">
-        {game.banner?.kind === 'smashed' && game.banner.name ? <>
-          <Face src={c.media.get(game.banner.slot)?.face} slot={game.banner.slot} size={76} />
-          <div><p>Smashed by <b>{game.banner.name}</b></p><p className="line">{game.banner.line}</p><p>Back in {h.respawn}</p></div>
-        </> : <div><p className="line">You fell off</p><p>Back in {h.respawn}</p></div>}
+      {game.banner && h.alive && <div className="mid did" key={game.banner.id}><p>You smashed <b>{game.banner.name}</b></p><p className="line">{game.banner.line}</p></div>}
+      {!h.alive && h.live && game.death && <div className="mid smashed">
+        {game.death.why === 'smashed' ? <>
+          <Face src={c.media.get(game.death.slot)?.face} slot={game.death.slot} size={76} />
+          <div><p>Smashed by <b>{game.death.name}</b></p><p className="line">{game.death.line}</p><p>Back in {h.respawn}</p></div>
+        </> : <div><p className="line">{game.death.why === 'own' ? 'You blew yourself up' : 'You fell off'}</p><p>Back in {h.respawn}</p></div>}
       </div>}
       {st.paused && <div className="mid count"><p className="line">Paused</p><p>{game.room!.host ? 'Welcome back' : 'The host switched away. The match waits for them.'}</p></div>}
 

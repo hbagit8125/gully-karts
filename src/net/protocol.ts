@@ -96,6 +96,7 @@ export const LIMITS = { name: 14, line: 60, lines: 6, chat: 120, face: 40_000, h
 const clean = (s: unknown, max: number) =>
   typeof s === 'string' ? Array.from(s.replace(/[\p{Cc}\u202a-\u202e\u2066-\u2069]/gu, ' ').replace(/\s+/g, ' ').trim()).slice(0, max).join('') : '';
 export const cleanChat = (s: unknown) => clean(s, LIMITS.chat);
+/** Keeps a number from another phone, or from old saved data, inside the choices that exist. */
 const int = (n: unknown, max: number) => (Number.isInteger(n) && (n as number) >= 0 && (n as number) <= max ? (n as number) : 0);
 
 export function cleanProfile(p: Partial<Profile> | undefined): Profile {

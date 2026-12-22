@@ -119,6 +119,34 @@ describe('rooms', () => {
     expect(again.state.arena).toBe('gully');
     expect(s.host.match!.karts.get(slot)!.score).toBeGreaterThanOrEqual(7);
   });
+  it('hands a frozen phone to a bot, and back when it wakes', () => {
+    const { s, a, b } = small();
+    a.send({ t: 'start' });
+    s.run(5000);
+    const slot = b.state.slot, hear = b.mine.onfast, away = () => s.host.players.get(slot)!;
+    s.clients = [a];
+    b.mine.onfast = () => {};
+    s.run(8000);
+    expect(away().away).toBe(true);
+    expect(away().driver).not.toBeNull();
+    b.mine.onfast = hear;
+    s.clients = [a, b];
+    s.run(1500);
+    expect(away().away).toBe(false);
+    expect(away().driver).toBeNull();
+    expect(b.state.status).toBe('in');
+  });
+  it('forgets a photo when its owner leaves', () => {
+    const { s, a, b } = small();
+    b.send({ t: 'media', face: 'data:image/png;base64,AAAA', horn: 'AAAA' });
+    s.run(200);
+    const slot = b.state.slot;
+    expect(a.media.get(slot)!.face).toContain('AAAA');
+    b.leave();
+    s.run(300);
+    expect(s.host.players.has(slot)).toBe(false);
+    expect(a.media.get(slot)).toEqual({ face: '', horn: '' });
+  });
   it('nobody can take over a seat with an id they saw in the room', () => {
     const { s, w, a, b } = small();
     for (const victim of ['p-Asha', 'p-Biju']) {

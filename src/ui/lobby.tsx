@@ -91,7 +91,7 @@ export function Lobby({ game, practice, onLeave, onGarage }: { game: Game; pract
               {st.players.map((p) => (
                 <li key={p.slot}>
                   <Face src={client.media.get(p.slot)?.face} slot={p.slot} size={40} />
-                  <span className="who"><b>{p.name}</b><small>{[p.slot === st.slot && 'You', p.admin && 'Host', !p.admin && p.ping >= 0 && `${p.ping} ms`, s.mode === 'team' && TEAM_NAMES[p.team]].filter(Boolean).join(', ')}</small></span>
+                  <span className="who"><b>{p.name}</b><small>{[p.slot === st.slot && 'You', p.admin && 'Host', p.away ? 'Away' : !p.admin && p.ping >= 0 && `${p.ping} ms`, s.mode === 'team' && TEAM_NAMES[p.team]].filter(Boolean).join(', ')}</small></span>
                   {admin && !p.admin && <button type="button" className="btn quiet slim" onClick={() => client.send({ t: 'kick', slot: p.slot })}>Remove</button>}
                 </li>
               ))}
@@ -107,7 +107,7 @@ export function Lobby({ game, practice, onLeave, onGarage }: { game: Game; pract
               <ChatBox game={game} label="Message the room" />
           </div>}
           <div className="rules">
-            <Pick label="House rules" value={rules.concat(READY_RULES).find(same)?.name ?? ''} disabled={!admin} options={[...READY_RULES, ...rules].map((r) => ({ v: r.name, name: r.name }))}
+            <Pick label="House rules" value={[...READY_RULES, ...rules].find(same)?.name ?? ''} disabled={!admin} options={[...READY_RULES, ...rules].map((r) => ({ v: r.name, name: r.name }))}
               onPick={(n) => { const r = [...rules, ...READY_RULES].find((x) => x.name === n)!; set({ ...r.settings, maxPlayers: s.maxPlayers, bots: s.bots }); }} />
             <Pick label={`Mode: ${MODE[s.mode].how.toLowerCase()}`} value={s.mode} disabled={!admin} options={(Object.keys(MODE) as ModeId[]).map((v) => ({ v, name: MODE[v].name }))} onPick={(mode) => set({ mode })} />
             <Pick label="Arena" value={s.arena} disabled={!admin} options={(Object.keys(ARENA) as (ArenaId | 'random')[]).map((v) => ({ v, name: ARENA[v] }))} onPick={(arena) => set({ arena })} />
@@ -123,7 +123,7 @@ export function Lobby({ game, practice, onLeave, onGarage }: { game: Game; pract
             <Toggles label="Twists" values={s.modifiers} disabled={!admin} options={(Object.keys(MODIFIER) as ModifierId[]).map((v) => ({ v, name: MODIFIER[v] }))} onChange={(modifiers) => set({ modifiers })} />
             {admin && (naming === null
               ? <button type="button" className="btn quiet" onClick={() => setNaming('')}>Save these as house rules</button>
-              : <form className="chat-form" onSubmit={(e) => { e.preventDefault(); const n = naming.trim(); if (n) { const r = [...rules.filter((x) => x.name !== n), { name: n, settings: s }].slice(-8); setRules(r); saved.setRules(r); } setNaming(null); }}>
+              : <form className="chat-form" onSubmit={(e) => { e.preventDefault(); let n = naming.trim(); if (READY_RULES.some((x) => x.name.toLowerCase() === n.toLowerCase())) n = `My ${n}`; if (n) { const r = [...rules.filter((x) => x.name !== n), { name: n, settings: s }].slice(-8); setRules(r); saved.setRules(r); } setNaming(null); }}>
                 <input autoFocus value={naming} maxLength={18} aria-label="Name for these rules" placeholder="Name for these rules" onChange={(e) => setNaming(e.target.value)} />
                 <button type="submit" className="btn">Save</button>
               </form>)}
