@@ -41,6 +41,7 @@ const http = createServer((req, res) => {
 // Nobody plays on the server itself, so whoever has been here longest is in charge.
 const host = new HostSession({ code: 'LAN', sharedAdmin: true });
 const wss = new WebSocketServer({ server: http, path: '/play', maxPayload: 256 * 1024 });
+wss.on('error', () => {}); // the web server below reports it in plain words
 wss.on('connection', (ws, req) => {
   req.socket.setNoDelay(true);
   const link: Link = {
