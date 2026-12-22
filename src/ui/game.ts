@@ -51,6 +51,7 @@ export class Game {
   constructor(canvas: HTMLCanvasElement, me: Me) {
     this.me = me;
     this.stage = new Stage(canvas);
+    this.stage.quality = saved.prefs().low ? 'low' : 'high';
     this.stage.onSound = (k, near, what) => sound.play(k, near, what);
     const size = () => this.stage.resize(innerWidth, innerHeight);
     size();
@@ -180,7 +181,7 @@ export class Game {
     this.hud = {
       hp: me?.hp ?? 0, alive: me?.alive ?? true, weapon: me?.weapon ?? null, ammo: me?.ammo ?? 0, timeLeft: f.timeLeft, live: f.live,
       rank: rows.findIndex((r) => r.slot === s.slot) + 1, rows, teams, ping: Math.round(c.ping), count,
-      respawn: me?.alive ? 0 : Math.max(0, Math.ceil(3 - (now - this.deadAt) / 1000)), crownBy: f.crown ? f.crown.holder : -2, fps: Math.round(this.fps),
+      respawn: me?.alive ? 0 : Math.min(3, Math.max(0, Math.ceil(3 - (now - this.deadAt) / 1000))), crownBy: f.crown ? f.crown.holder : -2, fps: Math.round(this.fps),
     };
     this.changed();
   }

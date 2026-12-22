@@ -17,6 +17,8 @@ export const SHIELD_SECONDS = 2.5;
 export const CRATE_SECONDS = 5;
 const CREDIT_SECONDS = 4;
 const BUILD_LIMIT = 90;
+/** A dropped crown nobody has picked up goes back to the middle, in case it fell somewhere awkward. */
+const CROWN_SECONDS = 12;
 
 export interface Driver {
   slot: number;
@@ -43,6 +45,7 @@ export class Match {
   crown: { x: number; y: number; z: number; holder: number } | null = null;
   tick = 0;
   timeLeft: number;
+  private crownIdle = 0;
   private nextId = 1;
   private rand: () => number;
 
@@ -314,8 +317,11 @@ export class Match {
       c.x = k.x; c.y = k.y; c.z = k.z;
       k.crownTime += DT;
       k.score = Math.floor(k.crownTime);
+      this.crownIdle = 0;
       return;
     }
+    this.crownIdle += DT;
+    if (this.crownIdle > CROWN_SECONDS) { this.crownIdle = 0; Object.assign(c, this.arena.crown); }
     for (const k of this.karts.values()) {
       if (!k.alive || Math.hypot(k.x - c.x, k.z - c.z) > this.handling.radius + 0.9 || Math.abs(k.y - c.y) > 1.8) continue;
       c.holder = k.slot;

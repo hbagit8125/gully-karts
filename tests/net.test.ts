@@ -207,6 +207,30 @@ describe('rooms', () => {
     s.run(1500);
     expect(bosses()).toEqual(['C']);
   });
+  it('keeps a dropped player\'s score for the whole match, but gives the seat away if the room is full', () => {
+    const { s, w, a, b } = small();
+    a.send({ t: 'set', settings: { maxPlayers: 2, minutes: 5 } });
+    a.send({ t: 'start' });
+    s.run(6000);
+    s.host.match!.karts.get(1)!.score = 9;
+    b.mine.close();
+    s.run(150_000);
+    expect(s.host.match!.karts.get(1)!.score).toBeGreaterThanOrEqual(9);
+    const c = s.join('Cyril', w);
+    s.run(500);
+    expect(c.state.status).toBe('in');
+    expect(s.host.players.size).toBe(2);
+  });
+  it('says so when the host goes silent, and clears it when they return', () => {
+    const { s, b } = small();
+    const fast = b.mine.onfast, sure = b.mine.onsure;
+    b.mine.onfast = b.mine.onsure = () => {};
+    s.run(4000);
+    expect(b.state.quiet).toBe(true);
+    Object.assign(b.mine, { onfast: fast, onsure: sure });
+    s.run(1500);
+    expect(b.state.quiet).toBe(false);
+  });
   it('nobody can take over a seat with an id they saw in the room', () => {
     const { s, w, a, b } = small();
     for (const victim of ['p-Asha', 'p-Biju']) {

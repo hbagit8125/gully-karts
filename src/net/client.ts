@@ -31,6 +31,8 @@ export interface ClientState {
   settings: Settings | null;
   phase: Phase;
   paused: boolean;
+  /** Nothing heard from the host for a while. */
+  quiet: boolean;
   arena: ArenaId | null;
   round: number;
   rounds: number;
@@ -43,7 +45,7 @@ export interface ClientState {
 
 export class Client {
   state: ClientState = {
-    status: 'joining', why: '', slot: -1, code: '', players: [], settings: null, phase: 'lobby', paused: false,
+    status: 'joining', why: '', slot: -1, code: '', players: [], settings: null, phase: 'lobby', paused: false, quiet: false,
     arena: null, round: 1, rounds: 1, startsAt: 0, results: null, nextAt: 0, podium: null,
   };
   media = new Map<number, { face: string; horn: string }>();
@@ -69,15 +71,17 @@ export class Client {
   private lastSample = 0;
   private acc = 0;
   private lastNow: number;
+  private heardAt: number;
   private lastPing = 0;
   private arena: Arena | null = null;
   private handling: Handling = handlingFor([]);
   private recent: Input[] = [];
 
   constructor(private link: Link, private now: () => number = () => performance.now()) {
-    this.lastNow = now();
-    link.onsure = (t) => this.hear(JSON.parse(t));
+    this.lastNow = this.heardAt = now();
+    link.onsure = (t) => { this.heard(); this.hear(JSON.parse(t)); };
     link.onfast = (b) => {
+      this.heard();
       if (b[0] === MSG.SNAP) this.snapshot(decodeSnapshot(b));
       else if (b[0] === MSG.PING) link.fast(encodePing(MSG.PONG, decodePing(b)));
       else if (b[0] === MSG.PONG) { const p = this.now() - decodePing(b); this.pings.push(p); if (this.pings.length > 240) this.pings.shift(); this.ping = this.ping < 0 ? p : this.ping * 0.75 + p * 0.25; }
@@ -90,6 +94,10 @@ export class Client {
   send(m: ToHost) { if (this.state.status !== 'closed') this.link.sure(JSON.stringify(m)); }
   leave() { this.send({ t: 'leave' }); this.state = { ...this.state, status: 'closed', why: 'left' }; setTimeout(() => this.link.close(), 100); }
 
+  private heard() {
+    this.heardAt = this.now();
+    if (this.state.quiet) this.set({ quiet: false });
+  }
   private set(s: Partial<ClientState>) {
     this.state = { ...this.state, ...s };
     this.onState();
@@ -160,8 +168,11 @@ export class Client {
   /** Call once per drawn frame with the current controls. */
   update(read: () => Input) {
     const now = this.now();
-    const gap = Math.min(0.2, (now - this.lastNow) / 1000);
+    const real = now - this.lastNow, gap = Math.min(0.2, real / 1000);
     this.lastNow = now;
+    // This phone was asleep, so the silence was ours.
+    if (real > 1000) this.heardAt = now;
+    if (!this.state.quiet && this.state.status === 'in' && now - this.heardAt > 3000) this.set({ quiet: true });
     if (this.state.status !== 'in') return;
     if (now - this.lastPing > 250) { this.lastPing = now; this.link.fast(encodePing(MSG.PING, now)); }
     const playing = this.state.phase === 'playing' || this.state.phase === 'countdown';

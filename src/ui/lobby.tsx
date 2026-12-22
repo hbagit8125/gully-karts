@@ -9,11 +9,11 @@ import { Face, Panel, Pick, Toggles } from './parts';
 import { READY_RULES, saved, type Rule } from './store';
 import { ARENA, MODE, MODIFIER, WEAPON } from './words';
 
-export function ChatBox({ game, label }: { game: Game; label: string }) {
+export function ChatBox({ game, label, focus }: { game: Game; label: string; focus?: boolean }) {
   const [text, setText] = useState('');
   return (
     <form className="chat-form" onSubmit={(e) => { e.preventDefault(); if (text.trim()) game.room?.client.send({ t: 'chat', text }); setText(''); }}>
-      <input value={text} maxLength={LIMITS.chat} aria-label={label} placeholder={label} onChange={(e) => setText(e.target.value)} />
+      <input autoFocus={focus} value={text} maxLength={LIMITS.chat} aria-label={label} placeholder={label} onChange={(e) => setText(e.target.value)} />
       <button type="submit" className="icon-btn" aria-label="Send"><Icon n="send" s={22} /></button>
     </form>
   );

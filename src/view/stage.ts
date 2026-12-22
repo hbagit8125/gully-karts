@@ -33,6 +33,7 @@ export class Stage {
   onSound: (kind: 'boom' | 'pick' | 'smash' | 'fire', near: number, what?: string) => void = () => {};
 
   private world: World | null = null;
+  private built = '';
   private arena: Arena | null = null;
   private karts = new Map<number, { key: string; model: KartModel; tag: THREE.Sprite; bar: THREE.Sprite; skid: number }>();
   private drivers = new Map<number, StageDriver>();
@@ -87,7 +88,8 @@ export class Stage {
   }
 
   setArena(id: ArenaId) {
-    if (this.arena?.id === id) return;
+    if (this.arena?.id === id && this.built === this.quality) return;
+    this.built = this.quality;
     if (this.world) dispose(this.world.root);
     for (const m of [this.crates, this.crateGlow]) if (m) dispose(m);
     for (const o of this.things.values()) o.removeFromParent();
@@ -118,7 +120,13 @@ export class Stage {
       i.src = d.face;
       this.faces.set(d.face, i);
     }
-    for (const [slot, k] of this.karts) if (!this.drivers.has(slot)) { k.model.dispose(); k.tag.removeFromParent(); k.bar.removeFromParent(); this.karts.delete(slot); }
+    for (const [slot, k] of this.karts) if (!this.drivers.has(slot)) { this.scrap(k); this.karts.delete(slot); }
+  }
+
+  private scrap(k: { model: KartModel; tag: THREE.Sprite; bar: THREE.Sprite }) {
+    k.model.dispose();
+    k.tag.material.map?.dispose();
+    for (const s of [k.tag, k.bar]) { s.material.dispose(); s.removeFromParent(); }
   }
 
   private kart(slot: number) {
@@ -128,7 +136,7 @@ export class Stage {
     const key = JSON.stringify([d.look, d.team, d.name, ready ? d.face.length + d.face.slice(-24) : '']);
     let k = this.karts.get(slot);
     if (k?.key !== key) {
-      if (k) { k.model.dispose(); k.tag.material.map?.dispose(); k.tag.removeFromParent(); k.bar.removeFromParent(); }
+      if (k) this.scrap(k);
       const model = new KartModel(slot, d.look, d.team, ready ? img! : null);
       const tag = nameTag(d.name, d.team === null ? '#2b1030' : TEAM_HEX[d.team]);
       const bar = new THREE.Sprite(new THREE.SpriteMaterial({ color: '#ff5f7e', depthTest: true, transparent: true, fog: false }));
@@ -304,7 +312,7 @@ export class Stage {
 
   /** Menu backdrop: one kart turning slowly in the street, set to one side so text has room. */
   showcase(look: Look, face: string, dt: number, side: number, lift: number, close = 1) {
-    if (this.arena?.id !== 'gully') this.setArena('gully');
+    this.setArena('gully');
     this.time += dt;
     this.setDrivers([{ slot: 0, name: 'You', look, team: null, face }]);
     const k = this.kart(0)!;

@@ -114,6 +114,12 @@ describe('match', () => {
     expect(m.crown!.holder).toBe(-1);
     expect(m.crown!.x).toBe(m.arena.crown.x);
   });
+  it('a crown left lying somewhere goes home by itself', () => {
+    const { m } = duel({ mode: 'crown' });
+    Object.assign(m.crown!, { x: 30, z: 0 });
+    press(m, 13 * 60, () => false);
+    expect(m.crown!.x).toBe(m.arena.crown.x);
+  });
 });
 
 describe('bots', () => {

@@ -67,6 +67,8 @@ export function FaceCropper({ file, onDone, onCancel }: { file: File; onDone: (u
     const w = i.naturalWidth * s, h = i.naturalHeight * s, m = c.width;
     at.current.x = Math.max(-(w - m) / 2 / k, Math.min((w - m) / 2 / k, at.current.x));
     at.current.y = Math.max(-(h - m) / 2 / k, Math.min((h - m) / 2 / k, at.current.y));
+    g.fillStyle = '#fff';
+    g.fillRect(0, 0, m, m); // see-through pictures get a plain background
     g.drawImage(i, (m - w) / 2 + at.current.x * k, (m - h) / 2 + at.current.y * k, w, h);
   };
   useEffect(() => {

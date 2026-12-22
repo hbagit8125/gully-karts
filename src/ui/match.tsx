@@ -7,7 +7,7 @@ import { Face, IconButton, Panel } from './parts';
 import { QUICK, type Prefs } from './store';
 import { ARENA, clock, MODE, place, times, WEAPON } from './words';
 
-export function Match({ game, prefs, setPrefs, onLeave }: { game: Game; prefs: Prefs; setPrefs: (p: Prefs) => void; onLeave: () => void }) {
+export function Match({ game, practice, prefs, setPrefs, onLeave }: { game: Game; practice: boolean; prefs: Prefs; setPrefs: (p: Prefs) => void; onLeave: () => void }) {
   const c = game.room!.client, st = c.state, h = game.hud, me = st.players.find((p) => p.slot === st.slot);
   const [menu, setMenu] = useState(false), [talk, setTalk] = useState(false);
   const mirror = useRef<HTMLDivElement>(null), bubbles = useRef<HTMLDivElement>(null);
@@ -23,6 +23,13 @@ export function Match({ game, prefs, setPrefs, onLeave }: { game: Game; prefs: P
       else setMenu(true);
     };
   });
+  // Escape closes whatever is open, wherever the focus is.
+  useEffect(() => {
+    if (!menu && !talk) return;
+    const f = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); setMenu(false); setTalk(false); } };
+    addEventListener('keydown', f);
+    return () => removeEventListener('keydown', f);
+  }, [menu, talk]);
   useEffect(() => { game.bubbles = bubbles.current; return () => { game.bubbles = null; }; }, [game]);
   // The mirror is drawn by the 3D view, straight into this frame's place on screen.
   useEffect(() => {
@@ -78,6 +85,8 @@ export function Match({ game, prefs, setPrefs, onLeave }: { game: Game; prefs: P
       </div>}
       {st.paused && <div className="mid count"><p className="line">Paused</p><p>{game.room!.host ? 'Welcome back' : 'The host switched away. The match waits for them.'}</p></div>}
 
+      {st.quiet && !st.paused && <div className="mid count"><p className="line">No signal from the host</p><p>Trying to reach them again. Move closer to the hotspot phone.</p></div>}
+
       {h.alive && <div className="health">
         <div className={`bar${low ? ' low' : ''}`}><i style={{ transform: `scaleX(${h.hp / 100})` }} /></div>
         <b>{low ? `Low health, ${h.hp}` : `Health ${h.hp}`}</b>
@@ -89,37 +98,37 @@ export function Match({ game, prefs, setPrefs, onLeave }: { game: Game; prefs: P
       {talk && <div className="talk" onPointerDown={(e) => { if (e.target === e.currentTarget) setTalk(false); }}>
         <div className="talk-box">
           <div className="chips">{QUICK.map((q) => <button type="button" className="chip" key={q} onClick={() => { c.send({ t: 'chat', text: q }); setTalk(false); }}>{q}</button>)}</div>
-          <div onKeyDown={(e) => { if (e.key === 'Escape') setTalk(false); }} onSubmit={() => setTimeout(() => setTalk(false), 0)}><ChatBox game={game} label="Say something" /></div>
+          <div onSubmit={() => setTimeout(() => setTalk(false), 0)}><ChatBox game={game} label="Say something" focus={!touch} /></div>
         </div>
       </div>}
       {menu && <div className="veil"><Panel title="Menu" onBack={() => setMenu(false)} foot={<>
         <button type="button" className="btn quiet" onClick={onLeave}>{game.room!.host ? 'Close the room' : 'Leave the room'}</button>
         {me?.admin && <button type="button" className="btn quiet" onClick={() => { c.send({ t: 'stop' }); setMenu(false); }}>End the match</button>}
         <button type="button" className="btn main" onClick={() => setMenu(false)}>Keep driving</button>
-      </>}><PrefsForm prefs={prefs} setPrefs={setPrefs} /><p className="note">The match keeps going while this is open.</p></Panel></div>}
+      </>}><PrefsForm prefs={prefs} setPrefs={setPrefs} />{!practice && st.code !== 'LAN' && <p className="room-code"><span>Room</span> <b className="num-code">{st.code}</b></p>}<p className="note">The match keeps going while this is open.{!practice && ' Friends can still join.'}</p></Panel></div>}
     </div>
   );
 }
 
 export function PrefsForm({ prefs, setPrefs }: { prefs: Prefs; setPrefs: (p: Prefs) => void }) {
   const row = (k: keyof Prefs, name: string, how: string) => <label className="switch"><span><b>{name}</b><small>{how}</small></span><input type="checkbox" checked={prefs[k]} onChange={(e) => setPrefs({ ...prefs, [k]: e.target.checked })} /></label>;
-  return <div className="switches">{row('sound', 'Sound', 'Engine, horns and explosions')}{row('mirror', 'Rear-view mirror', 'See who is chasing you. M on a keyboard')}{row('auto', 'Never stop', 'On phones, keep driving even when your steering thumb is up')}{row('low', 'Simple graphics', 'Smoother on older phones. Starts with the next arena')}</div>;
+  return <div className="switches">{row('sound', 'Sound', 'Engine, horns and explosions')}{row('mirror', 'Rear-view mirror', 'See who is chasing you. M on a keyboard')}{row('auto', 'Never stop', 'On phones, keep driving even when your steering thumb is up')}{row('low', 'Simple graphics', 'No shadows and less smoke. Smoother on older phones')}</div>;
 }
 
 /** Left thumb: hold to go, slide to steer, from wherever it lands. Right thumb fires. */
 function Touch({ game }: { game: Game }) {
   const t = game.controls.touch, h = game.hud, [knob, setKnob] = useState<{ x: number; y: number; d: number } | null>(null);
-  const from = useRef(0);
+  const from = useRef(0), thumb = useRef<number | null>(null);
   const hold = (k: 'fire' | 'brake') => ({
     onPointerDown: (e: React.PointerEvent) => { e.preventDefault(); (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); t[k] = true; },
     onPointerUp: () => { t[k] = false; }, onPointerCancel: () => { t[k] = false; }, onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
   });
-  const R = 58, lift = () => { t.steer = 0; t.down = false; setKnob(null); };
+  const R = 58, lift = (e: React.PointerEvent) => { if (thumb.current !== e.pointerId) return; thumb.current = null; t.steer = 0; t.down = false; setKnob(null); };
   return (
     <>
       <div className="steer" onContextMenu={(e) => e.preventDefault()}
-        onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); from.current = e.clientX; t.down = true; const b = e.currentTarget.getBoundingClientRect(); setKnob({ x: e.clientX - b.left, y: e.clientY - b.top, d: 0 }); }}
-        onPointerMove={(e) => { if (!knob) return; const d = Math.max(-R, Math.min(R, e.clientX - from.current)); t.steer = Math.abs(d) < 5 ? 0 : d / R; setKnob({ ...knob, d }); }}
+        onPointerDown={(e) => { if (thumb.current !== null && t.down) return; thumb.current = e.pointerId; e.currentTarget.setPointerCapture(e.pointerId); from.current = e.clientX; t.down = true; const b = e.currentTarget.getBoundingClientRect(); setKnob({ x: e.clientX - b.left, y: e.clientY - b.top, d: 0 }); }}
+        onPointerMove={(e) => { if (!knob || thumb.current !== e.pointerId) return; const d = Math.max(-R, Math.min(R, e.clientX - from.current)); t.steer = Math.abs(d) < 5 ? 0 : d / R; setKnob({ ...knob, d }); }}
         onPointerUp={lift} onPointerCancel={lift}>
         <span className="stick" style={knob ? { left: knob.x, top: knob.y, bottom: 'auto' } : undefined}><i style={{ transform: `translateX(${knob?.d ?? 0}px)` }} />{!knob && <b>Hold and slide to drive</b>}</span>
       </div>
@@ -152,7 +161,7 @@ function ResultsView({ game, onLeave }: { game: Game; onLeave: () => void }) {
     <div className="veil clear">
       <Panel wide title={title} foot={<>
         <button type="button" className="btn quiet" onClick={onLeave}>Leave</button>
-        {me?.admin ? <button type="button" className="btn main" onClick={() => c.send({ t: 'next' })}>{last ? (cup ? 'To the podium' : 'Back to the room') : `Start round ${r.round + 1}`}</button> : <p className="note wait">{last ? (cup ? 'Podium' : 'Back to the room') : `Round ${r.round + 1}`} in {left} s</p>}
+        {me?.admin ? <button type="button" className="btn main" onClick={() => c.send({ t: 'next' })}>{last ? (cup ? 'To the podium' : 'Back to the room') : `Start round ${r.round + 1}`}</button> : <p className="note wait">{st.paused ? 'Waiting for the host to come back' : `${last ? (cup ? 'Podium' : 'Back to the room') : `Round ${r.round + 1}`} in ${left} s`}</p>}
       </>}>
         <p className="note">{i >= 0 && `You finished ${place(i + 1)}. `}{MODE[r.mode].name}, {ARENA[r.arena]}{cup && `, round ${r.round} of ${r.rounds}`}.</p>
         <table className="table">

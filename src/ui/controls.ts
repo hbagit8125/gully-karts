@@ -27,6 +27,17 @@ export class Controls {
     });
     addEventListener('keyup', (e) => this.keys.delete(e.code));
     addEventListener('blur', () => this.clear());
+    const button = (e: PointerEvent) => (e.target as Element | null)?.closest?.<HTMLElement>('button, label') ?? null;
+    // A panel can open under a finger that is already down, for example when the clock runs out while
+    // someone is firing. Lifting that finger must not press whatever button is now beneath it.
+    let pressed: HTMLElement | null = null;
+    addEventListener('pointerdown', (e) => { if (e.isPrimary) pressed = button(e); }, true);
+    addEventListener('click', (e) => { const b = button(e as PointerEvent); if (e.detail > 0 && b?.tagName === 'BUTTON' && b !== pressed) { e.preventDefault(); e.stopPropagation(); } }, true);
+    // Browsers only send a click for the first finger down. While a thumb is steering, taps from
+    // the other hand would do nothing, so turn those into clicks here.
+    let second: { id: number; button: HTMLElement } | null = null;
+    addEventListener('pointerdown', (e) => { const b = button(e); if (e.pointerType === 'touch' && !e.isPrimary && b) second = { id: e.pointerId, button: b }; });
+    addEventListener('pointerup', (e) => { if (second?.id === e.pointerId) { const b = second.button; second = null; if (button(e) === b) b.click(); } });
   }
   clear() {
     this.keys.clear();

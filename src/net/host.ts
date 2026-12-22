@@ -33,7 +33,8 @@ const COUNTDOWN = 3.5;
 const RESULTS_SECONDS = 15;
 const SNAP_EVERY = 2;
 const POINTS = [10, 8, 6, 5, 4, 3, 2, 1];
-const REJOIN_MS = 120_000;
+/** In the lobby an absent phone's seat is freed after this. During a match it is kept until the end. */
+const REJOIN_MS = 30_000;
 /** A phone this quiet has died, frozen or walked out of range, even if the browser hasn't noticed yet. */
 const SILENT_MS = 5000;
 
@@ -121,6 +122,11 @@ export class HostSession {
       Object.assign(p, profile);
       if (old && old !== link) old.close();
     } else {
+      // A full room gives the seat of whoever has been gone longest to someone who is here.
+      if (this.people().length >= this.settings.maxPlayers) {
+        const gone = this.people().filter((o) => o.away).sort((x, y) => x.leftAt - y.leftAt)[0];
+        if (gone) { const l = gone.link; this.drop(gone.slot); l?.close(); }
+      }
       if (this.people().length >= this.settings.maxPlayers) { say({ t: 'no', why: `The room is full (${this.settings.maxPlayers} players).` }); return null; }
       const bot = [...this.players.values()].find((o) => o.bot);
       if (this.players.size >= this.settings.maxPlayers && bot) this.drop(bot.slot);
@@ -223,7 +229,11 @@ export class HostSession {
   }
 
   private command(m: ToHost) {
-    if (m.t === 'set' && this.phase === 'lobby') { this.settings = mergeSettings(this.settings, m.settings); this.shareRoom(); }
+    if (m.t === 'set' && this.phase === 'lobby') {
+      this.settings = mergeSettings(this.settings, m.settings);
+      this.settings.maxPlayers = Math.max(this.settings.maxPlayers, this.people().length);
+      this.shareRoom();
+    }
     else if (m.t === 'start' && this.phase === 'lobby') this.start();
     else if (m.t === 'next' && this.phase === 'results') this.wait = 0;
     else if (m.t === 'next' && this.phase === 'podium') this.toLobby();
@@ -340,7 +350,7 @@ export class HostSession {
         p.link?.fast(encodePing(MSG.PING, now));
         if (p.link && !p.local && !p.away && now - p.heardAt > SILENT_MS) { p.away = true; p.leftAt = now; p.driver = new Bot(p.slot, 0.5, this.rand); }
       }
-      for (const p of [...this.players.values()]) if (p.away && now - p.leftAt > REJOIN_MS && !p.bot) { const l = p.link; this.drop(p.slot); l?.close(); }
+      for (const p of [...this.players.values()]) if (p.away && this.phase === 'lobby' && now - p.leftAt > REJOIN_MS && !p.bot) { const l = p.link; this.drop(p.slot); l?.close(); }
       this.shareRoom();
     }
     if (this.paused || this.phase === 'lobby') return;
