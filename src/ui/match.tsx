@@ -118,7 +118,7 @@ function Touch({ game }: { game: Game }) {
   return (
     <>
       <div className="steer" onContextMenu={(e) => e.preventDefault()}
-        onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); from.current = e.clientX; t.down = true; setKnob({ x: e.clientX, y: e.clientY, d: 0 }); }}
+        onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); from.current = e.clientX; t.down = true; const b = e.currentTarget.getBoundingClientRect(); setKnob({ x: e.clientX - b.left, y: e.clientY - b.top, d: 0 }); }}
         onPointerMove={(e) => { if (!knob) return; const d = Math.max(-R, Math.min(R, e.clientX - from.current)); t.steer = Math.abs(d) < 5 ? 0 : d / R; setKnob({ ...knob, d }); }}
         onPointerUp={lift} onPointerCancel={lift}>
         <span className="stick" style={knob ? { left: knob.x, top: knob.y, bottom: 'auto' } : undefined}><i style={{ transform: `translateX(${knob?.d ?? 0}px)` }} />{!knob && <b>Hold and slide to drive</b>}</span>

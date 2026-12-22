@@ -163,8 +163,11 @@ export class Stage {
       k.model.pose({ ...s, crowned: f.crown?.holder === s.slot, scale: small, groundY: g, slope: Math.abs(slope) < 0.7 ? slope : 0 }, t, dt);
       const high = s.y + 3.35 * small;
       k.tag.position.set(s.x, high, s.z);
-      k.bar.position.set(s.x, high - 0.42, s.z);
-      k.bar.scale.set(1.7 * (s.hp / 100), 0.13, 1);
+      // Tags shrink as a kart comes close, so a passing name never covers the road, and grow a little far away.
+      const size = Math.max(0.28, Math.min(1.7, this.camera.position.distanceTo(k.tag.position) / 15));
+      k.tag.scale.set(3.4 * size, 0.77 * size, 1);
+      k.bar.position.set(s.x, high - 0.46 * size, s.z);
+      k.bar.scale.set(1.7 * size * (s.hp / 100), 0.13 * size, 1);
       this.trail(s, k, fx, fz, dt);
     }
     for (const [slot, k] of this.karts) if (!seen.has(slot)) k.model.root.visible = k.tag.visible = k.bar.visible = false;
