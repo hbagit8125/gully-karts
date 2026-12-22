@@ -147,6 +147,66 @@ describe('rooms', () => {
     expect(s.host.players.has(slot)).toBe(false);
     expect(a.media.get(slot)).toEqual({ face: '', horn: '' });
   });
+  it('someone who joins between rounds sees the results, not an empty lobby', () => {
+    const { s, w, a } = small();
+    a.send({ t: 'set', settings: { minutes: 1, rounds: 3 } });
+    a.send({ t: 'start' });
+    s.run(4500);
+    s.host.match!.timeLeft = 0.1;
+    s.run(500);
+    const c = s.join('Cyril', w);
+    s.run(300);
+    expect(c.state.phase).toBe('results');
+    expect(c.state.results!.round).toBe(1);
+    s.run(16_000);
+    expect(c.state.phase).toBe('countdown');
+    expect(s.host.match!.karts.has(c.state.slot)).toBe(true);
+  });
+  it('sending controls twice as fast does not make a kart twice as fast', () => {
+    const { s, a, b } = small();
+    a.send({ t: 'start' });
+    s.run(5000);
+    let steps = 0;
+    const m = s.host.match!, drive = m.drive.bind(m), slot = b.state.slot;
+    m.drive = (n, i) => { if (n === slot) steps++; drive(n, i); };
+    s.clients = [a];
+    let seq = 100_000;
+    const go = Array.from({ length: 8 }, () => ({ steer: 0, throttle: 1, fire: false }));
+    s.run(5000, () => { b.mine.fast(encodeInputs((seq += 2), go)); });
+    expect(steps).toBeLessThan(300 * 1.06);
+  });
+  it('other karts pick up smoothly after a long pause', () => {
+    const { s, a, b } = small();
+    a.send({ t: 'start' });
+    s.run(6000);
+    s.host.pause(true);
+    s.run(20_000);
+    s.host.pause(false);
+    s.run(700);
+    const newest = s.host.match!.tick, seen = (b as unknown as { playTick(): number }).playTick();
+    expect(newest - seen).toBeGreaterThan(0);
+    expect(newest - seen).toBeLessThan(20);
+  });
+  it('a shared room always has exactly one person in charge', () => {
+    const s = new Sim(), w = s.weather(3, 5, 0);
+    s.host = new HostSession({ code: 'LAN', now: s.now, rand: s.rand, sharedAdmin: true });
+    const join = (n: string) => { const [m, t] = pair(w); s.host.connect(t); const c = new Client(m, s.now); c.hello({ pid: n, name: n, look: { body: 0, paint: 0, hat: 0, horn: 0 }, lines: [] }, n); s.clients.push(c); return Object.assign(c, { mine: m }); };
+    const bosses = () => [...s.host.players.values()].filter((p) => p.admin).map((p) => p.name);
+    const a = join('A'), b = join('B');
+    s.run(300);
+    expect(bosses()).toEqual(['A']);
+    a.send({ t: 'start' });
+    s.run(5000);
+    a.mine.close(); b.mine.close();
+    s.clients = [];
+    s.run(300);
+    join('C');
+    s.run(300);
+    expect(bosses()).toEqual(['C']);
+    join('A');
+    s.run(1500);
+    expect(bosses()).toEqual(['C']);
+  });
   it('nobody can take over a seat with an id they saw in the room', () => {
     const { s, w, a, b } = small();
     for (const victim of ['p-Asha', 'p-Biju']) {

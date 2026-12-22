@@ -25,7 +25,8 @@ const addresses = () => Object.values(networkInterfaces()).flat().filter((i) => 
   .sort((a, b) => Number(b.startsWith('192.168.')) - Number(a.startsWith('192.168.')));
 
 const http = createServer((req, res) => {
-  const path = decodeURIComponent((req.url ?? '/').split('?')[0]);
+  let path: string;
+  try { path = decodeURIComponent((req.url ?? '/').split('?')[0]); } catch { res.writeHead(400); res.end('Bad address'); return; }
   if (path === '/lan.json') {
     res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
     res.end(JSON.stringify({ gully: true, urls: addresses().map((a) => `http://${a}:${port}`) }));
@@ -37,7 +38,8 @@ const http = createServer((req, res) => {
   createReadStream(file).pipe(res);
 });
 
-const host = new HostSession({ code: 'LAN' });
+// Nobody plays on the server itself, so whoever has been here longest is in charge.
+const host = new HostSession({ code: 'LAN', sharedAdmin: true });
 const wss = new WebSocketServer({ server: http, path: '/play', maxPayload: 256 * 1024 });
 wss.on('connection', (ws, req) => {
   req.socket.setNoDelay(true);
@@ -51,20 +53,16 @@ wss.on('connection', (ws, req) => {
     if (binary) link.onfast(new Uint8Array(b.buffer, b.byteOffset, b.byteLength)); else link.onsure(b.toString());
   });
   ws.on('close', () => link.onclose());
-  ws.on('error', () => ws.close());
-  // Whoever is in the room first runs it. If they leave, the next person takes over.
-  host.connect(link, ![...host.players.values()].some((p) => p.admin && !p.away));
+  ws.on('error', () => ws.terminate());
+  host.connect(link);
 });
 
-setInterval(() => {
-  const people = [...host.players.values()].filter((p) => !p.bot);
-  if (people.length && !people.some((p) => p.admin && !p.away)) {
-    const next = people.find((p) => !p.away);
-    if (next) { for (const p of people) p.admin = p === next; }
-  }
-  host.update();
-}, 8);
+setInterval(() => host.update(), 8);
 
+http.on('error', (e: NodeJS.ErrnoException) => {
+  console.error(e.code === 'EADDRINUSE' ? `Port ${port} is busy. Close the other copy, or start with another port: PORT=3001 npm run lan` : e.message);
+  process.exit(1);
+});
 http.listen(port, '0.0.0.0', async () => {
   const urls = addresses().map((a) => `http://${a}:${port}`);
   console.log('\nGully Karts is running on this computer.\n');

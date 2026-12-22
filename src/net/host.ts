@@ -21,6 +21,8 @@ interface Player extends RoomPlayer {
   last: Input;
   starved: number;
   owed: number;
+  /** Spare ticks this player may use to catch up. Small, so sending faster never makes a kart faster. */
+  spare: number;
   chatAt: number;
   driver: Bot | null;
   leftAt: number;
@@ -37,6 +39,8 @@ const SILENT_MS = 5000;
 
 export interface HostOptions {
   code: string;
+  /** Laptop rooms: one person present is always in charge, and it passes on when they go. */
+  sharedAdmin?: boolean;
   now?: () => number;
   rand?: () => number;
 }
@@ -53,6 +57,8 @@ export class HostSession {
   private acc = 0;
   private lastNow = 0;
   private lastPing = 0;
+  private results: Results | null = null;
+  private podium: ResultRow[] | null = null;
   private grudges = new Map<string, number>();
   private lastArena: ArenaId | null = null;
   private now: () => number;
@@ -128,8 +134,10 @@ export class HostSession {
     say({ t: 'welcome', slot: p.slot, code: this.opts.code });
     for (const o of this.players.values()) if (o.face || o.hornClip) say({ t: 'media', slot: o.slot, face: o.face, horn: o.hornClip });
     this.shareRoom();
-    if (this.match && this.lastArena && (this.phase === 'playing' || this.phase === 'countdown')) {
-      say({ t: 'round', arena: this.lastArena, round: this.round, rounds: this.settings.rounds, settings: this.settings, startsIn: Math.max(0, this.wait) });
+    if (this.lastArena && this.phase !== 'lobby') {
+      say({ t: 'round', arena: this.lastArena, round: this.round, rounds: this.settings.rounds, settings: this.settings, startsIn: this.phase === 'countdown' ? Math.max(0, this.wait) : 0 });
+      if (this.phase === 'results' && this.results) say({ t: 'results', results: this.results, nextIn: Math.max(0, this.wait) });
+      if (this.phase === 'podium' && this.podium) say({ t: 'podium', rows: this.podium });
     }
     return p;
   }
@@ -141,7 +149,7 @@ export class HostSession {
     for (const o of this.players.values()) count[o.team]++;
     const p: Player = {
       ...profile, slot, bot, team: count[1] < count[0] ? 1 : 0, admin: false, away: false, ping: bot ? 0 : -1, points: 0,
-      link: null, key: '', local: false, face: '', hornClip: '', queue: [], seq: 0, last: NO_INPUT, starved: 0, owed: 0, chatAt: 0, driver: null, leftAt: 0, heardAt: this.now(),
+      link: null, key: '', local: false, face: '', hornClip: '', queue: [], seq: 0, last: NO_INPUT, starved: 0, owed: 0, spare: 0, chatAt: 0, driver: null, leftAt: 0, heardAt: this.now(),
     };
     if (bot) p.driver = new Bot(slot, 0.45 + this.rand() * 0.45, this.rand);
     this.players.set(slot, p);
@@ -156,6 +164,13 @@ export class HostSession {
     p.driver = null;
     p.queue = [];
     this.shareRoom();
+  }
+
+  private pickAdmin() {
+    if (!this.opts.sharedAdmin) return;
+    const here = this.people().filter((p) => !p.away), boss = here.find((p) => p.admin) ?? here[0];
+    if (!boss) return;
+    for (const p of this.players.values()) p.admin = p === boss;
   }
 
   private people() {
@@ -271,6 +286,7 @@ export class HostSession {
       id: `${this.opts.code}-${Math.floor(this.rand() * 1e9).toString(36)}`, at: Date.now(), mode: this.settings.mode, arena: this.lastArena!, round: this.round, rounds: this.settings.rounds, rows,
       grudges: [...this.grudges].map(([k, n]) => { const [a, b] = k.split('>'); return [a, b, n]; }),
     };
+    this.results = results;
     this.phase = 'results';
     this.wait = RESULTS_SECONDS;
     this.shareRoom();
@@ -283,6 +299,7 @@ export class HostSession {
       this.phase = 'podium';
       const rows = [...this.players.values()].sort((a, b) => b.points - a.points)
         .map((p) => ({ slot: p.slot, pid: p.pid, name: p.name, bot: p.bot, team: p.team, score: p.points, smashes: 0, deaths: 0, points: p.points }));
+      this.podium = rows;
       this.shareRoom();
       this.share({ t: 'podium', rows });
       this.wait = 30;
@@ -389,7 +406,9 @@ export class HostSession {
     const next = () => { const q = p.queue.shift()!; p.seq = q.seq; p.last = q.input; p.starved = 0; out.push(q.input); };
     if (p.queue.length) {
       next();
-      if (p.queue.length > 6) next();
+      p.spare = Math.min(4, p.spare + 0.02);
+      if (p.queue.length > 6 && p.spare >= 1) { p.spare--; next(); }
+      while (p.queue.length > 10) p.seq = p.queue.shift()!.seq;
     } else if (p.link) {
       p.starved++;
       p.owed = Math.min(p.owed + 1, 20);
@@ -406,6 +425,7 @@ export class HostSession {
     for (const p of this.players.values()) p.link?.sure(s);
   }
   private shareRoom() {
+    this.pickAdmin();
     this.share({
       t: 'room', settings: this.settings, phase: this.phase, paused: this.paused,
       players: [...this.players.values()].map(({ slot, pid, name, look, lines, team, bot, admin, away, ping, points }) => ({ slot, pid, name, look, lines, team, bot, admin, away, ping: Math.round(ping), points })),

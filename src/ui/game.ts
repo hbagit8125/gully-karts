@@ -101,6 +101,7 @@ export class Game {
     if (s.arena && s.phase !== 'lobby' && (s.arena !== this.lastArena || s.round !== this.lastRound)) {
       this.lastArena = s.arena; this.lastRound = s.round;
       this.stage.setArena(s.arena);
+      this.stage.newRound();
       this.feed = []; this.banner = null; this.death = null; this.lastCount = 0;
       void this.awake(true);
     }
@@ -127,7 +128,7 @@ export class Game {
     if (!to) return;
     this.feed = [...this.feed, { id: this.ids++, by: by?.name ?? '', to: to.name, how: e.how, mine: e.by === s.slot || e.to === s.slot }].slice(-4);
     const lines = by?.lines.length ? by.lines : DEFAULT_LINES;
-    const line = by ? lines[e.line % lines.length].replaceAll('{name}', to.name) : '';
+    const line = by ? lines[e.line % lines.length].replaceAll('{name}', () => to.name) : '';
     if (e.to === s.slot) { this.deadAt = performance.now(); this.banner = null; this.death = { why: by ? 'smashed' : e.how === 'fall' ? 'fall' : 'own', slot: e.by, name: by?.name ?? '', line }; navigator.vibrate?.(180); }
     else if (e.by === s.slot) {
       const id = this.ids++;
@@ -152,6 +153,7 @@ export class Game {
       const f = c.state.phase !== 'lobby' && c.state.arena ? c.frame() : null;
       if (f) {
         const me = f.karts.find((k) => k.slot === c.state.slot);
+        this.stage.setArena(c.state.arena!);
         this.stage.draw(f, c.state.slot, dt);
         sound.drive(me?.alive && c.state.phase === 'playing' && !c.state.paused ? Math.hypot(me.vx, me.vz) : null);
         this.placeBubbles();
@@ -159,7 +161,7 @@ export class Game {
         return;
       }
       sound.drive(null);
-      if (c.state.phase !== 'lobby' && c.state.arena) return;
+      if (c.state.phase === 'countdown' || c.state.phase === 'playing') return;
     }
     this.stage.showcase(this.me.look, this.me.face, dt, this.frame.side, this.frame.lift, this.frame.close);
   };

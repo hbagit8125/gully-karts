@@ -128,7 +128,8 @@ export class Client {
     this.snaps.push(s);
     if (this.snaps.length > 40) this.snaps.shift();
     const sample = s.tick * DT - this.now() / 1000;
-    if (this.offset === null) this.offset = sample;
+    // A jump this big means the match was paused, not that a message was late.
+    if (this.offset === null || Math.abs(sample - this.offset) > 0.6) { this.offset = sample; this.lastSample = sample; }
     else {
       this.jitter += (Math.abs(sample - this.lastSample) * 1000 - this.jitter) * 0.05;
       this.offset += (sample - this.offset) * (sample > this.offset ? 0.2 : 0.02);

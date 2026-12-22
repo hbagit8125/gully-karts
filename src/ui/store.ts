@@ -43,14 +43,23 @@ export const saved = {
   setPrefs: (p: Prefs) => write('prefs', p),
   rules: (): Rule[] => list(read<unknown>('rules', [])).filter((r) => str(r.name)).map((r) => ({ name: str(r.name), settings: mergeSettings(DEFAULT_SETTINGS, object(r.settings)) })),
   setRules: (r: Rule[]) => write('rules', r),
-  matches: () => list(read<unknown>('matches', [])).filter((m) => Array.isArray(m.rows) && Array.isArray(m.grudges)) as unknown as Results[],
+  matches: () => list(read<unknown>('matches', [])).filter((m) => Array.isArray(m.rows) && Array.isArray(m.grudges)) as unknown as Saved[],
   addMatch(r: Results) {
     const all = saved.matches();
     if (all.some((m) => m.id === r.id) || r.rows.filter((x) => !x.bot).length < 2) return;
-    write('matches', [...all, { ...r, rows: r.rows.filter((x) => !x.bot) }].slice(-300));
+    write('matches', [...all, { ...r, rows: r.rows.filter((x) => !x.bot), won: winners(r) }].slice(-300));
   },
   clearMatches: () => write('matches', []),
 };
+
+/** A match as kept on the phone: people only, with who won worked out while the bots were still in the list. */
+export type Saved = Results & { won?: string[] };
+
+export function winners(r: Results): string[] {
+  if (r.mode !== 'team') return r.rows[0] && !r.rows[0].bot ? [r.rows[0].pid] : [];
+  const t = [0, 1].map((k) => r.rows.filter((x) => x.team === k).reduce((s, x) => s + x.score, 0));
+  return t[0] === t[1] ? [] : r.rows.filter((x) => !x.bot && x.team === (t[0] > t[1] ? 0 : 1)).map((x) => x.pid);
+}
 
 export const READY_RULES: Rule[] = [
   { name: 'Classic', settings: DEFAULT_SETTINGS },
@@ -63,13 +72,13 @@ export interface Rival { pid: string; name: string; matches: number; wins: numbe
 export interface Grudge { a: string; b: string; ab: number; ba: number }
 
 /** Totals across saved matches, using each person's latest name. */
-export function rivalry(matches: Results[]): { table: Rival[]; grudges: Grudge[] } {
+export function rivalry(matches: Saved[]): { table: Rival[]; grudges: Grudge[] } {
   const t = new Map<string, Rival>(), g = new Map<string, Grudge>();
   for (const m of matches) {
     m.rows.forEach((r, i) => {
       const v = t.get(r.pid) ?? { pid: r.pid, name: r.name, matches: 0, wins: 0, smashes: 0, deaths: 0, points: 0 };
       v.name = r.name; v.matches++; v.smashes += r.smashes; v.deaths += r.deaths;
-      if (i === 0) v.wins++;
+      if (m.won ? m.won.includes(r.pid) : i === 0) v.wins++;
       t.set(r.pid, v);
     });
     for (const [a, b, n] of m.grudges) {

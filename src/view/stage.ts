@@ -80,8 +80,14 @@ export class Stage {
     this.ratio = Math.min(window.devicePixelRatio || 1, 2);
   }
 
+  /** Clears marks and smoke and puts the camera back behind the kart. */
+  newRound() {
+    this.fx.clear();
+    this.camReady = false;
+  }
+
   setArena(id: ArenaId) {
-    if (this.arena?.id === id) { this.fx.clear(); this.camReady = false; return; }
+    if (this.arena?.id === id) return;
     if (this.world) dispose(this.world.root);
     for (const m of [this.crates, this.crateGlow]) if (m) dispose(m);
     for (const o of this.things.values()) o.removeFromParent();
