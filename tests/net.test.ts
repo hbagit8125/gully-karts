@@ -231,6 +231,18 @@ describe('rooms', () => {
     s.run(1500);
     expect(b.state.quiet).toBe(false);
   });
+  it('shows a photo removed while away as removed', () => {
+    const { s, w, a, b } = small();
+    b.send({ t: 'media', face: 'data:image/png;base64,AAAA', horn: '' });
+    a.send({ t: 'start' });
+    s.run(5000);
+    b.mine.close();
+    s.run(500);
+    const again = s.join('Biju', w);
+    again.send({ t: 'media', face: '', horn: '' });
+    s.run(500);
+    expect(a.media.get(again.state.slot)!.face).toBe('');
+  });
   it('nobody can take over a seat with an id they saw in the room', () => {
     const { s, w, a, b } = small();
     for (const victim of ['p-Asha', 'p-Biju']) {

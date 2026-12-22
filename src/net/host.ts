@@ -203,8 +203,10 @@ export class HostSession {
     switch (m.t) {
       case 'hello': Object.assign(p, cleanProfile(m.me), { pid: p.pid }); this.shareRoom(); break;
       case 'media': {
+        const { face, hornClip } = p;
         if (m.face !== undefined && okFace(m.face)) p.face = m.face;
         if (m.horn !== undefined && okHorn(m.horn)) p.hornClip = m.horn;
+        if (p.face === face && p.hornClip === hornClip) break;
         this.share({ t: 'media', slot: p.slot, face: p.face, horn: p.hornClip });
         break;
       }

@@ -82,7 +82,8 @@ export class Game {
       if (p) sound.horn(p.look.horn, c.media.get(slot)?.horn ?? '', slot === c.state.slot ? 1 : 0.8);
     };
     c.onMedia = () => { this.sync(); this.changed(); };
-    if (this.me.face || this.me.hornClip) c.send({ t: 'media', face: this.me.face, horn: this.me.hornClip });
+    // Sent even when empty, so a photo removed while away is gone for everyone.
+    c.send({ t: 'media', face: this.me.face, horn: this.me.hornClip });
     this.changed();
   }
   leave() {
