@@ -15,6 +15,8 @@ export class Controls {
     addEventListener('keydown', (e) => {
       if (!this.active || e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement)?.closest?.('input,textarea,select')) return;
       const k = e.code;
+      // Someone moving through the buttons with Tab wants Enter and Space to press them.
+      if ((k === 'Enter' || k === 'Space') && (e.target as HTMLElement)?.closest?.('button:focus-visible')) return;
       if (/^(Arrow|Space)/.test(k)) e.preventDefault();
       if (!e.repeat) {
         if (k === 'KeyH') this.onKey('horn');

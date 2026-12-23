@@ -82,7 +82,7 @@ export function Lobby({ game, practice, onLeave, onGarage }: { game: Game; pract
   return (
     <>
       <Panel wide={!practice} title={practice ? 'Practice' : lan ? 'Laptop room' : `Room ${st.code}`} onBack={onLeave}
-        foot={admin ? <button type="button" className="btn main" onClick={() => client.send({ t: 'start' })}>{s.rounds > 1 ? 'Start the tournament' : 'Start the match'}</button> : <p className="note wait">Waiting for {st.players.find((p) => p.admin)?.name ?? 'the host'} to start</p>}>
+        foot={admin ? <button type="button" className="btn main" onClick={() => client.send({ t: 'start' })}>{s.rounds > 1 ? 'Start the tournament' : 'Start the match'}</button> : <p className="note wait" aria-live="polite">{st.quiet ? 'No signal from the host. Trying again' : `Waiting for ${st.players.find((p) => p.admin)?.name ?? 'the host'} to start`}</p>}>
         <div className={`lobby${practice ? ' solo' : ''}`}>
           {practice ? <div className="row"><button type="button" className="btn quiet" onClick={onGarage}>Edit your kart</button></div> : <div>
             {admin && <Invite code={st.code} />}
