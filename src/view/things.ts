@@ -29,7 +29,7 @@ function make(f: (g: Geo, e: Geo) => void): THREE.Group {
 export function crateParts(core: string): { frame: THREE.BufferGeometry; core: THREE.BufferGeometry } {
   const g = new Geo(), e = new Geo(), h = 0.46;
   for (const a of [-1, 1]) for (const b of [-1, 1]) g.box(h * 2, 0.11, 0.11, WHITE, [0, a * h, b * h]).box(0.11, h * 2, 0.11, WHITE, [a * h, 0, b * h]).box(0.11, 0.11, h * 2, WHITE, [a * h, b * h, 0]);
-  for (const a of [-1, 1]) for (const b of [-1, 1]) for (const c of [-1, 1]) g.soft(0.22, 0.22, 0.22, 0.05, DARK, [a * h, b * h, c * h]);
+  for (const a of [-1, 1]) for (const b of [-1, 1]) for (const c of [-1, 1]) g.box(0.21, 0.21, 0.21, DARK, [a * h, b * h, c * h]);
   e.soft(0.62, 0.62, 0.62, 0.12, core, [0, 0, 0]);
   for (const s of [-1, 1]) { g.box(0.12, 0.34, 0.03, WHITE, [0, 0.07, s * 0.315]).box(0.12, 0.1, 0.03, WHITE, [0, -0.2, s * 0.315]).box(0.03, 0.34, 0.12, WHITE, [s * 0.315, 0.07, 0]).box(0.03, 0.1, 0.12, WHITE, [s * 0.315, -0.2, 0]); }
   return { frame: g.bake(), core: e.bake() };

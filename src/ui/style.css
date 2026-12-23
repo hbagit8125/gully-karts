@@ -248,7 +248,7 @@ kbd { display: inline-block; min-width: 26px; padding: 1px 7px; margin-right: 3p
 .band { --cut: 0 0 22px 0; position: absolute; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 20px; width: max-content; max-width: min(720px, calc(100vw - 32px)); padding: 14px 28px 16px 24px; background: var(--plate); box-shadow: inset 7px 0 0 var(--go); font-weight: 650; font-size: 17px; line-height: 1.35; animation: in .18s ease-out; }
 .band > div { min-width: 0; } .band h2 { font-size: 26px; font-weight: 850; font-stretch: 112%; line-height: 1.15; letter-spacing: -.01em; overflow-wrap: anywhere; } .band p { color: var(--pale); } .band p b { color: var(--white); }
 .band.count { top: 24%; padding: 14px 34px 16px 30px; animation: none; } .band .big { min-width: .62em; font-size: 104px; font-weight: 900; line-height: .9; color: var(--go-2); text-align: center; animation: in .2s ease-out; }
-.band.did { top: calc(var(--safe-t) + 112px); } .band.dead { bottom: calc(var(--safe-b) + 10px); } .band.pause { top: 34%; }
+.band:is(.did, .dead) { bottom: var(--safe-b); max-width: min(680px, calc(100vw - 560px)); } .band.pause { top: 34%; }
 .band .back { flex: none; display: grid; justify-items: center; margin-left: 8px; font-size: 14px; color: var(--pale); } .band .back b { font-size: 46px; font-weight: 850; line-height: 1; color: var(--white); }
 @keyframes in { from { opacity: 0; transform: translateX(-50%) translateY(10px); } }
 @keyframes gone { 40% { opacity: 1; } to { opacity: 0; } }
@@ -291,11 +291,11 @@ kbd { display: inline-block; min-width: 26px; padding: 1px 7px; margin-right: 3p
   .panel:is(.wide, .setup, .results) > .panel-foot { position: absolute; z-index: 1; top: 8px; right: 16px; padding: 0; border: 0; flex-wrap: nowrap; } .panel:is(.wide, .setup, .results) > .panel-foot .main { flex: none; min-height: 48px; font-size: 17px; } .panel-foot .sum { display: none; } .panel:is(.wide, .setup, .results) .note.wait { white-space: nowrap; }
   .veil.clear .panel { width: min(560px, 68vw); } .veil.clear .panel-head { min-height: 58px; padding-right: 200px; } .veil.clear .panel-head h1 { font-size: 20px; } .podium .p1 span { padding-block: 16px; } .podium .p2 span { padding-block: 12px; } .podium .face { width: 48px; height: 48px; }
   .tl { width: 168px; } .rank b { font-size: 30px; } .rank { padding: 4px 12px 0; } .board li { padding: 2px 12px; } .timer { font-size: 26px; } .timer.last { font-size: 20px; } .mirror { width: clamp(170px, 24vw, 250px); }
-  .band { padding: 8px 20px 10px 18px; font-size: 15px; } .band h2 { font-size: 20px; } .band .big { font-size: 66px; } .band.count { padding: 8px 24px 10px 22px; } .band.did { top: 40%; } .band.dead { bottom: 34%; }
+  .band { padding: 8px 20px 10px 18px; font-size: 15px; } .band h2 { font-size: 20px; } .band .big { font-size: 66px; } .band.count { padding: 8px 24px 10px 22px; } .band:is(.did, .dead) { bottom: 34%; max-width: min(520px, calc(100vw - 32px)); }
 }
 /* Thumbs own the bottom corners on phones, so health moves to the middle and shrinks. */
 .hud.touch .health { left: 50%; transform: translateX(-50%); gap: 10px; padding: 4px 12px 6px; } .hud.touch .health > b { font-size: 28px; } .hud.touch .health div { width: 104px; font-size: 14px; } .hud.touch .health .strip { height: 10px; mask: none; }
-.hud.touch .band.dead { bottom: 38%; }
+.hud.touch .band:is(.did, .dead) { bottom: 36%; max-width: min(560px, calc(100vw - 32px)); }
 @media (max-width: 700px) {
   .modes, .arenas { grid-template-columns: repeat(2, minmax(0, 1fr)); } .mode { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px; padding: 9px 8px 12px 10px; min-height: 48px; font-size: 14.5px; font-stretch: 84%; } .mode svg { width: 22px; height: 22px; }
   .arsenal .head { display: none; } .arsenal li { grid-template-columns: 30px minmax(0, 1fr) 80px; gap: 2px 12px; padding: 12px 0; } .arsenal .num { grid-column: 2; font-size: 15px; font-weight: 650; } .arsenal .num i { display: inline; color: var(--dim); } .arsenal .area { grid-column: 3; grid-row: 1 / span 4; }
@@ -311,7 +311,7 @@ kbd { display: inline-block; min-width: 26px; padding: 1px 7px; margin-right: 3p
   .tl { width: 150px; } .rank b { font-size: 32px; } .rank { padding: 4px 10px 0; } .board li { padding-inline: 10px; } .feed li, .notes li { max-width: calc(100vw - 180px); }
   .hud .tc { top: calc(var(--safe-t) + 54px); } .hud .tl { top: calc(var(--safe-t) + 190px); } .feed { margin-top: 136px; } .timer { font-size: 28px; } .steer { width: 56%; } .mirror { width: 58vw; }
   .hud.touch .health { bottom: calc(var(--safe-b) + 146px); }
-  .band { gap: 14px; padding: 12px 18px 14px 20px; } .band h2 { font-size: 21px; } .band .big { font-size: 78px; } .band.did { top: 44%; } .hud.touch .band.dead { bottom: 36%; }
+  .band { gap: 14px; padding: 12px 18px 14px 20px; } .band h2 { font-size: 21px; } .band .big { font-size: 78px; } .band:is(.did, .dead), .hud.touch .band:is(.did, .dead) { bottom: 38%; max-width: calc(100vw - 28px); }
   .hud:has(.count) .teams { visibility: hidden; } /* 0 and 0 anyway, and the countdown needs the room */
 }
 @media (max-width: 360px) {

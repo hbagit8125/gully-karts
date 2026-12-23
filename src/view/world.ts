@@ -346,7 +346,7 @@ function decorate(k: Kit, d: Decor) {
         const s2 = Math.sign(Math.cos(d.rot) * d.z + Math.sin(d.rot) * d.x) || 1;
         for (let i = 0; i < 5; i++) {
           g.box(21, 1.5, 2, i % 2 ? '#dbe4f0' : WHITE, [0, 2 + i * 1.4, s2 * i * 2]);
-          for (let q = 0; q < 14; q++) if (r() > 0.18) g.soft(0.7, 0.95, 0.6, 0.25, crowd[Math.floor(r() * 6)], [-9.4 + q * 1.45, 3.2 + i * 1.4, s2 * (i * 2 + 0.2)]);
+          for (let q = 0; q < 14; q++) if (r() > 0.18) g.tube(0.22, 0.36, 0.95, crowd[Math.floor(r() * 6)], [-9.4 + q * 1.45, 3.2 + i * 1.4, s2 * (i * 2 + 0.2)], undefined, 6);
         }
         g.box(21.6, 0.5, 11, WHITE, [0, 15, s2 * 6], [s2 * -0.14, 0, 0]); for (const x of [-9, 9]) g.box(0.5, 13, 0.7, '#c9d5e6', [x, 8.4, s2 * 10.6]);
         e.box(20, 0.16, 0.16, L, [0, 14.1, s2 * 0.7]);

@@ -33,7 +33,8 @@ export class Geo {
     return this;
   }
   box(w: number, h: number, d: number, color: string, at: V3, turn?: V3) { return this.add(new THREE.BoxGeometry(w, h, d), color, at, turn); }
-  soft(w: number, h: number, d: number, r: number, color: string, at: V3, turn?: V3) { return this.add(new RoundedBoxGeometry(w, h, d, 2, Math.min(r, w / 2.01, h / 2.01, d / 2.01)), color, at, turn, [1, 1, 1], true); }
+  /** Rounded box. Only pieces the size of a kart's body get the finer corners; on a tower or a bolt nobody could tell. */
+  soft(w: number, h: number, d: number, r: number, color: string, at: V3, turn?: V3) { return this.add(new RoundedBoxGeometry(w, h, d, r > 0.12 && Math.max(w, h, d) < 3 ? 2 : 1, Math.min(r, w / 2.01, h / 2.01, d / 2.01)), color, at, turn, [1, 1, 1], true); }
   tube(r0: number, r1: number, h: number, color: string, at: V3, turn?: V3, sides = 10) { return this.add(new THREE.CylinderGeometry(r0, r1, h, sides), color, at, turn); }
   ball(r: number, color: string, at: V3, scale?: V3, detail = 1) { return this.add(new THREE.IcosahedronGeometry(r, detail), color, at, [0, 0, 0], scale, detail > 1); }
 
