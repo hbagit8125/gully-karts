@@ -138,7 +138,7 @@ export function Lobby({ game, practice, onLeave, onGarage }: { game: Game; pract
   return (
     <>
       <Panel title={practice ? 'Practice' : lan ? 'Laptop room' : 'Room'} kind={`setup${practice ? '' : ' room'}`} onBack={onLeave}
-        aside={practice ? <button type="button" className="btn quiet slim" onClick={onGarage}>Edit your kart</button> : !lan && <p className="room-code"><b className="num-code">{st.code}</b></p>}
+        aside={practice ? <button type="button" className="btn quiet slim" onClick={onGarage}>Garage</button> : !lan && <p className="room-code"><b className="num-code">{st.code}</b></p>}
         tabs={<Tabs value={at} onPick={setPage} options={[...(split || practice ? [] : [['room', 'Players']] as const), ['match', 'Match'], ['weapons', 'Weapons'], ['rules', 'Rules']] as [Page, string][]} />}
         foot={<>
           <p className="sum"><b>{modeName(s.mode, s.teams)}, {until}</b><small>{ARENA[s.arena]}{s.rounds > 1 && `, ${s.rounds} rounds`}{s.modifiers.length > 0 && `, ${s.modifiers.map((m) => MODIFIER[m].name.toLowerCase()).join(', ')}`}</small></p>

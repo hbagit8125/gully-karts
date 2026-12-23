@@ -86,12 +86,12 @@ export function App() {
   useEffect(() => {
     // Beside a slab the kart moves to the middle of what is left. On upright phones the slab is below it.
     const fit = () => {
-      const w = innerWidth, wide = w > innerHeight || w > 620, far = wide && w < innerHeight ? 1.6 : 1, beside = (px: number, close: number, lift = 0) => ({ side: Math.min(0.36, px / 2 / w), lift, close: close * far });
+      const w = innerWidth, wide = w > innerHeight || w > 620, upright = w < innerHeight && w <= 1000, far = wide && w < innerHeight ? 1.6 : 1, beside = (px: number, close: number, lift = 0) => ({ side: Math.min(0.36, px / 2 / w), lift, close: close * far });
       g.frame = results ? (wide ? { side: -Math.min(0.32, 320 / w), lift: 0, close: 1.05 * far } : { side: 0, lift: -0.3, close: 1.7 })
         : room && !editing ? { side: wide ? Math.min(0.34, (w >= 1140 && !practice ? 390 : 760) / 2 / w) : 0, lift: 0, close: 1 }
-          : screen === 'garage' || editing ? (wide ? beside(680, 0.95) : { side: 0, lift: -0.34, close: 1.6 })
-            : screen === 'home' ? { side: 0, lift: wide ? (innerHeight < 461 ? -0.02 : -0.05) : -0.1, close: wide ? 1.12 * far : 1.55 }
-              : wide ? beside(screen === 'rivals' || screen === 'how' ? 1000 : 500, 1.1) : { side: 0, lift: -0.33, close: 1.7 };
+          : screen === 'garage' || editing ? (!upright ? beside(innerHeight < 461 ? 540 : 680, 0.95) : { side: 0, lift: -0.34, close: 1.6 })
+            : screen === 'home' ? { side: 0, lift: wide ? (innerHeight < 461 ? -0.02 : -0.05) : 0.03, close: wide ? 1.12 * far : 1.75 }
+              : !upright ? beside(screen === 'rivals' || screen === 'how' ? 1000 : 500, 1.1) : { side: 0, lift: -0.33, close: 1.7 };
     };
     fit();
     addEventListener('resize', fit);
@@ -170,9 +170,9 @@ export function App() {
       <div className="home-foot">
         {Problem}
         <div className={`choices${PREVIEW ? ' one' : lan ? ' two' : ''}`}>
-          {!PREVIEW && <button type="button" className="choice go" disabled={!!busy} onClick={host}><Icon n="people" s={40} /><b>{busy || (lan ? 'Join the laptop room' : 'Host a match')}</b><span>{lan ? 'Everyone on this hotspot is in it' : 'Friends on your hotspot scan a code to join'}</span></button>}
+          {!PREVIEW && <button type="button" className="choice go" disabled={!!busy} onClick={host}><Icon n="people" s={40} /><b>{busy || (lan ? 'Join the laptop room' : 'Host a match')}</b><span>{lan ? 'Everyone on this hotspot is in it' : 'Friends scan a code to join'}</span></button>}
           {!lan && !PREVIEW && <button type="button" className="choice" disabled={!!busy} onClick={() => setScreen('join')}><Icon n="link" s={34} /><b>Join a room</b><span>Type the host's code</span></button>}
-          <button type="button" className={`choice${PREVIEW ? ' go' : ''}`} disabled={!!busy} onClick={solo}><Icon n="target" s={36} /><b>Practice</b><span>Any mode or weapon, against bots</span></button>
+          <button type="button" className={`choice${PREVIEW ? ' go' : ''}`} disabled={!!busy} onClick={solo}><Icon n="target" s={36} /><b>Practice</b><span>You against bots</span></button>
         </div>
       </div>
     </main>

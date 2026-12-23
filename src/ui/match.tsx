@@ -105,7 +105,7 @@ export function Match({ game, practice, asking, prefs, setPrefs, onLeave }: { ga
       </div>
 
       {h.count > 0 && !stopped && <div className="band count"><b className="big" key={h.count}>{h.count}</b><div><h2>{modeName(set!.mode, team)}</h2><p>{MODE[set!.mode].how}</p><p><b>{ARENA[st.arena!]}</b>{st.rounds > 1 && `, round ${st.round} of ${st.rounds}`}</p></div></div>}
-      {game.banner && h.alive && !stopped && !h.frozen && <div className="band did" key={game.banner.id}><div>{game.banner.title && <p><b>{game.banner.title}</b></p>}<h2>You smashed {game.banner.name}</h2>{game.banner.line && <p>{game.banner.line}</p>}</div></div>}
+      {game.banner && h.alive && !stopped && !h.frozen && <div className="band did" key={game.banner.id}><div>{game.banner.title && <p><b>{game.banner.title}</b></p>}<h2>You smashed {game.banner.name}</h2>{game.banner.line && <p className="say">{game.banner.line}</p>}</div></div>}
       {h.frozen && h.alive && !stopped && <div className="band did"><Icon n="cryo" s={40} /><div><h2>Frozen</h2><p>You thaw in a moment</p></div></div>}
       {!h.alive && h.live && d && !stopped && h.driving && <div className="band dead">
         {d.why === 'smashed' && <Face src={c.media.get(d.slot)?.face} slot={d.slot} size={64} />}
@@ -130,7 +130,7 @@ export function Match({ game, practice, asking, prefs, setPrefs, onLeave }: { ga
       </div>}
 
       {h.driving && (touch ? <Touch game={game} /> : <Held game={game} />)}
-      {touch && innerHeight > innerWidth && h.count > 0 && <p className="plate turn">Turn your phone sideways for a wider view</p>}
+      {touch && innerHeight > innerWidth && h.count > 0 && <p className="plate turn">Turn sideways for a wider view</p>}
 
       {talk && <div className="talk" onPointerDown={(e) => { if (e.target === e.currentTarget) setTalk(false); }}>
         <div className="talk-box">
