@@ -76,7 +76,7 @@ describe('12 phones on one hotspot', () => {
       const s = new Sim();
       for (let i = 0; i < 12; i++) s.join(`P${i}`, i ? s.weather(d, j, l) : s.weather(0, 0, 0), i === 0);
       s.run(300);
-      s.clients[0].send({ t: 'set', settings: { maxPlayers: 12, minutes: 3, arena: 'gully' } });
+      s.clients[0].send({ t: 'set', settings: { maxPlayers: 12, minutes: 3, arena: 'plaza' } });
       s.run(1300);
       // The room starts at 8 places, so the last four had to wait for the host to raise it.
       s.clients = s.clients.filter((c) => c.state.status === 'in');
@@ -135,7 +135,7 @@ describe('rooms', () => {
     const again = s.join('Biju', w);
     s.run(1000);
     expect(again.state.slot).toBe(slot);
-    expect(again.state.arena).toBe('gully');
+    expect(again.state.arena).toBe('plaza');
     expect(s.host.match!.karts.get(slot)!.score).toBeGreaterThanOrEqual(7);
   });
   it('hands a frozen phone to a bot, and back when it wakes', () => {
@@ -384,7 +384,8 @@ describe('rooms', () => {
     a.send({ t: 'start' });
     const arenas = new Set<string>();
     let last: Results | null = null;
-    s.run(3 * 82_000, () => { if (a.state.arena) arenas.add(a.state.arena); last = a.state.results ?? last; });
+    // A level round gets extra time, so wait for the podium rather than counting seconds.
+    for (let i = 0; i < 400 && !a.state.podium; i++) s.run(1000, () => { if (a.state.arena) arenas.add(a.state.arena); last = a.state.results ?? last; });
     expect(arenas.size).toBeGreaterThan(1);
     expect(last!.round).toBe(3);
     expect(a.state.podium!.length).toBe(8);
@@ -413,10 +414,10 @@ describe('rooms', () => {
       a.send({ t: 'start' });
       let carried = false;
       s.run(5000);
-      for (let i = 0; i < 200 && !a.state.results; i++) s.run(1000, () => { const f = b.frame(); carried ||= !!f?.karts.some((k) => k.roller || k.frozen || k.spikes) || !!f?.flags?.some((x) => x.holder >= 0) || !!f?.things.some((t) => t.kind === 'mango' || t.kind === 'laddu'); });
+      for (let i = 0; i < 200 && !a.state.results; i++) s.run(1000, () => { const f = b.frame(); carried ||= !!f?.karts.some((k) => k.titan || k.frozen || k.blades) || !!f?.flags?.some((x) => x.holder >= 0) || !!f?.things.some((t) => t.kind === 'cell' || t.kind === 'scrap'); });
       expect(a.state.results?.mode, mode).toBe(mode);
       expect(b.state.results?.id, mode).toBe(a.state.results!.id);
-      if (mode === 'flag' || mode === 'mango' || mode === 'laddu' || mode === 'roller') expect(carried, mode).toBe(true);
+      if (mode === 'flag' || mode === 'cell' || mode === 'scrap' || mode === 'titan') expect(carried, mode).toBe(true);
     }
   }, 120_000);
   it('someone watching has no kart, and joins the next match', () => {

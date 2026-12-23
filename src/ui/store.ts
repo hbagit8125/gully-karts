@@ -15,7 +15,7 @@ const object = (v: unknown): Record<string, unknown> => (v && typeof v === 'obje
 const list = (v: unknown) => (Array.isArray(v) ? v : []).filter((x) => x && typeof x === 'object') as Record<string, unknown>[];
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
 
-export const DEFAULT_LINES = ['Served {name} a hot chaya', 'Sent {name} to the puncture shop', '{name} missed the last bus', 'Free coconut for {name}', 'Parked on {name}'];
+export const DEFAULT_LINES = ['Served {name} a hot chaya', 'Sent {name} to the puncture shop', '{name} missed the last bus', 'Free grenade for {name}', 'Parked on {name}'];
 export const QUICK = ['Catch me!', 'Behind you!', 'Nice one!', 'Wait for me', 'Machaane!', 'One more round'];
 
 /** `setups` are three saved karts; `look` is always the one in use. */
@@ -120,10 +120,10 @@ const rule = (name: string, o: Partial<Settings>): Rule => ({ name, settings: me
 export const READY_RULES: Rule[] = [
   rule('Classic', {}),
   rule('Rockets only', { weapons: ['rocket'] }),
-  rule('Team flag run', { mode: 'flag', arena: 'tea' }),
+  rule('Team flag run', { mode: 'flag', arena: 'canyon' }),
   rule('Tiny and quick', { modifiers: ['tiny', 'speed'] }),
-  rule('One-hit shadows', { modifiers: ['glass', 'ghost'], arena: 'maidan' }),
-  rule('Coconut moon', { weapons: ['coconut', 'jack', 'mine', 'star'], modifiers: ['lowgrav'], arena: 'terrace' }),
+  rule('One-hit shadows', { modifiers: ['glass', 'ghost'], arena: 'bowl' }),
+  rule('Coconut moon', { weapons: ['grenade', 'sticky', 'mine', 'overdrive'], modifiers: ['lowgrav'], arena: 'deck' }),
 ];
 
 export interface Rival { pid: string; name: string; matches: number; wins: number; smashes: number; deaths: number; points: number }

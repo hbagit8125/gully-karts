@@ -20,7 +20,7 @@ export interface StageDriver {
 
 export interface MirrorBox { x: number; y: number; w: number; h: number }
 
-/** Size of the pickups. The fake one has to match exactly. */
+/** Size of the pickups. The decoy one has to match exactly. */
 const CRATE = 0.56;
 
 const v = new THREE.Vector3(), w = new THREE.Vector3();
@@ -209,16 +209,16 @@ export class Stage {
       const k = this.kart(s.slot);
       if (!k) continue;
       seen.add(s.slot);
-      const show = s.alive, mine = s.slot === follow, ghost = this.ghost && !mine && !s.frozen && !s.star && !s.roller, size0 = s.roller ? 1 : this.size0;
+      const show = s.alive, mine = s.slot === follow, ghost = this.ghost && !mine && !s.frozen && !s.overdrive && !s.titan, size0 = s.titan ? 1 : this.size0;
       k.model.root.visible = show;
       k.tag.visible = k.bar.visible = show && !mine && !ghost;
       if (!show) continue;
       const g = groundAt(a, s.x, s.z, s.y + 0.2), long = 0.9 * size0, side = 0.75 * size0;
       const fx = -Math.sin(s.yaw), fz = -Math.cos(s.yaw), h = (l: number, w: number) => groundAt(a, s.x + fx * l - fz * w, s.z + fz * l + fx * w, s.y + 0.6);
       const tip = (p: number, q: number, d: number) => { const e = Number.isFinite(p) && Number.isFinite(q) ? Math.atan2(p - q, d) : 0; return Math.abs(e) < 0.8 ? e : 0; };
-      k.model.carry(s.star || s.spikes ? '' : (s.weapon ?? ''), () => this.gear(s.weapon!));
+      k.model.carry(s.overdrive || s.blades ? '' : (s.weapon ?? ''), () => this.gear(s.weapon!));
       k.model.pose({ ...s, ghost, crowned: f.crown?.holder === s.slot, scale: size0, groundY: g, slope: tip(h(long, 0), h(-long, 0), long * 2), bank: tip(h(0, -side), h(0, side), -side * 2) }, t, dt);
-      const high = s.y + (s.roller ? 5.2 : 3.35 * size0);
+      const high = s.y + (s.titan ? 5.2 : 3.35 * size0);
       k.tag.position.set(s.x, high, s.z);
       // Tags shrink as a kart comes close, so a passing name never covers the road, and grow a little far away.
       const size = Math.max(0.28, Math.min(1.8, this.camera.position.distanceTo(k.tag.position) / 17));
@@ -239,7 +239,7 @@ export class Stage {
       this.crown.rotation.y = t * 1.6;
     } else if (this.crown) this.crown.visible = false;
     // A shaft of light over the thing everyone wants, so it can be found from across the map.
-    const prize = f.crown ?? f.things.find((o) => o.kind === 'key') ?? f.karts.find((k) => k.roller && k.slot !== follow);
+    const prize = f.crown ?? f.things.find((o) => o.kind === 'key') ?? f.karts.find((k) => k.titan && k.slot !== follow);
     this.beam.visible = !!prize && !(f.crown && f.crown.holder === follow);
     if (prize) this.beam.position.set(prize.x, prize.y, prize.z);
     this.fx.update(dt, this.camera.position);
@@ -271,10 +271,10 @@ export class Stage {
 
   /** A small copy of the weapon for the back of the kart. */
   private gear(w: WeaponId): THREE.Object3D | null {
-    const p = this.protos[w === 'rapid' ? 'bullet' : w];
+    const p = this.protos[w === 'mg' ? 'bullet' : w];
     if (!p) return null;
     const m = p.clone();
-    m.scale.multiplyScalar({ rocket: 0.95, rapid: 1.2, coconut: 0.75, mine: 0.6, fake: 0.36, gundu: 0.5, jack: 0.6, spikes: 1.1, star: 0.6 }[w as string] ?? 0.8);
+    m.scale.multiplyScalar({ rocket: 0.95, mg: 1.2, grenade: 0.75, mine: 0.6, decoy: 0.36, cannon: 0.5, sticky: 0.6, blades: 1.1, overdrive: 0.6 }[w as string] ?? 0.8);
     return m;
   }
 
@@ -321,7 +321,7 @@ export class Stage {
         if (this.quality === 'high' || Math.random() < 0.4) this.fx.cloud(x, s.y + 0.25, z, { v: [s.vx * 0.15, 0.7, s.vz * 0.15], spread: 0.5, life: 0.95, size: 0.55, grow: 1.7, a: 0.42, c: '#f1e8ea' });
       }
     }
-    if (s.star && Math.random() < dt * 40) this.fx.puff(s.x, s.y + 1, s.z, { spread: 3, life: 0.5, size: 0.24, c: ['#ffe08a', '#ff9db5', '#9af0e4'][Math.floor(Math.random() * 3)] });
+    if (s.overdrive && Math.random() < dt * 40) this.fx.puff(s.x, s.y + 1, s.z, { spread: 3, life: 0.5, size: 0.24, c: ['#ffe08a', '#ff9db5', '#9af0e4'][Math.floor(Math.random() * 3)] });
     if (s.hp < 35 && s.hp > 1 && Math.random() < dt * 14) this.fx.cloud(s.x - fx, s.y + 1, s.z - fz, { v: [0, 2.4, 0], spread: 0.5, life: 1, size: 0.5, grow: 1.3, a: 0.6, c: '#4a3a50' });
   }
 
@@ -331,7 +331,7 @@ export class Stage {
       live.add(s.id);
       let o = this.things.get(s.id);
       if (!o) { o = this.protos[s.kind].clone(); this.things.set(s.id, o); this.scene.add(o); o.position.set(s.x, s.y, s.z); }
-      if (s.kind === 'mango' || s.kind === 'laddu' || s.kind === 'key') {
+      if (s.kind === 'cell' || s.kind === 'scrap' || s.kind === 'key') {
         o.position.set(s.x, s.y + 0.75 + Math.sin(t * 2.4 + s.id) * 0.12, s.z);
         o.rotation.y = t * 1.8 + s.id;
         continue;
@@ -339,15 +339,15 @@ export class Stage {
       const dx = s.x - o.position.x, dz = s.z - o.position.z, moved = dx * dx + dz * dz > 1e-5;
       if (moved) o.rotation.y = Math.atan2(-dx, -dz);
       o.position.set(s.x, s.y, s.z);
-      if (s.kind === 'rocket' || s.kind === 'gundu') {
+      if (s.kind === 'rocket' || s.kind === 'cannon') {
         if (s.kind === 'rocket') o.rotation.z = t * 9;
-        const big = s.kind === 'gundu' ? 1.9 : 1;
+        const big = s.kind === 'cannon' ? 1.9 : 1;
         this.fx.puff(s.x, s.y, s.z, { spread: 0.4 * big, life: 0.18 * big, size: 0.3 * big, c: Math.random() < 0.5 ? '#ffb81f' : '#fff0b8' });
         this.fx.cloud(s.x, s.y, s.z, { spread: 0.3, life: 0.7 * big, size: 0.5 * big, grow: 1.1 * big, a: 0.4, c: '#d8ccd6' });
-      } else if (s.kind === 'coconut') o.rotation.x = t * 8;
-      else if (s.kind === 'jack') { if (moved) o.rotation.x = t * 5; else { o.scale.setScalar(1 + Math.max(0, Math.sin(t * 11)) * 0.14); if (Math.random() < 0.2) this.fx.puff(s.x, s.y + 0.9, s.z, { spread: 1.2, v: [0, 2, 0], life: 0.35, size: 0.14, c: '#ffe08a' }); } }
-      else if (s.kind === 'gola') { o.rotation.x = t * 6; this.fx.cloud(s.x, s.y, s.z, { spread: 0.4, life: 0.5, size: 0.5, grow: 0.8, a: 0.5, c: '#e4f8ff' }); }
-      else if (s.kind === 'crow') {
+      } else if (s.kind === 'grenade') o.rotation.x = t * 8;
+      else if (s.kind === 'sticky') { if (moved) o.rotation.x = t * 5; else { o.scale.setScalar(1 + Math.max(0, Math.sin(t * 11)) * 0.14); if (Math.random() < 0.2) this.fx.puff(s.x, s.y + 0.9, s.z, { spread: 1.2, v: [0, 2, 0], life: 0.35, size: 0.14, c: '#ffe08a' }); } }
+      else if (s.kind === 'cryo') { o.rotation.x = t * 6; this.fx.cloud(s.x, s.y, s.z, { spread: 0.4, life: 0.5, size: 0.5, grow: 0.8, a: 0.5, c: '#e4f8ff' }); }
+      else if (s.kind === 'drone') {
         const foe = f.karts.reduce<ViewKart | null>((b, k) => (k.alive && k.slot !== s.owner && (!b || Math.hypot(k.x - s.x, k.z - s.z) < Math.hypot(b.x - s.x, b.z - s.z)) ? k : b), null);
         if (!moved && foe) o.rotation.y = Math.atan2(s.x - foe.x, s.z - foe.z);
         const flap = Math.sin(t * 16) * 0.7;
@@ -391,7 +391,7 @@ export class Stage {
     // The camera swings round a little after the kart, so a drift shows as a drift.
     const swing = d * (1 - Math.exp(-dt * 5.2));
     this.camYaw += swing;
-    const speed = Math.hypot(k.vx, k.vz), wide = this.camera.aspect > 1.2, far = { near: 0.78, normal: 1, wide: 1.32 }[this.view] * (k.roller ? 1.35 : Math.max(1, this.size0));
+    const speed = Math.hypot(k.vx, k.vz), wide = this.camera.aspect > 1.2, far = { near: 0.78, normal: 1, wide: 1.32 }[this.view] * (k.titan ? 1.35 : Math.max(1, this.size0));
     const full = ((wide ? 8.5 : 10.8) + speed * 0.05) * far, low = (wide ? 4.8 : 6.2) * far, look = this.camYaw + (this.behind ? Math.PI : 0), sx = Math.sin(look), sz = Math.cos(look);
     if (this.behind !== this.wasBehind) { this.wasBehind = this.behind; this.camReady = false; }
     // With a wall behind the kart, look over it from higher up. Come closer only if that isn't enough.
@@ -461,7 +461,7 @@ export class Stage {
 
   /** Menu backdrop: one kart turning slowly in the street, set to one side so text has room. */
   showcase(look: Look, face: string, dt: number, side: number, lift: number, close = 1) {
-    this.setArena('gully');
+    this.setArena('plaza');
     this.time += dt;
     this.setDrivers([{ slot: 0, name: 'You', look, team: null, face }]);
     const k = this.kart(0)!;
@@ -474,7 +474,7 @@ export class Stage {
     k.tag.visible = k.bar.visible = false;
     const { x, z } = this.stand, yaw = Math.PI * 0.86 + Math.sin(this.time * 0.45) * 0.5;
     k.model.carry('', () => null);
-    k.model.pose({ x, y: 0, z, yaw, vx: 0, vz: 0, grounded: true, shield: false, star: false, boost: false, spikes: false, frozen: false, roller: false, ghost: false, crowned: false, scale: 1, groundY: 0, slope: 0, bank: 0 }, this.time, dt);
+    k.model.pose({ x, y: 0, z, yaw, vx: 0, vz: 0, grounded: true, shield: false, overdrive: false, boost: false, blades: false, frozen: false, titan: false, ghost: false, crowned: false, scale: 1, groundY: 0, slope: 0, bank: 0 }, this.time, dt);
     this.drawCrates({ karts: [], things: [], crates: this.arena!.crates.map(() => true), crown: null, flags: null, timeLeft: 0, live: false }, this.arena!, this.time);
     this.fx.update(dt);
     this.world?.animate(this.time);
@@ -554,12 +554,12 @@ function nameTag(name: string, back: string): THREE.Sprite {
 }
 
 /** The pickup: a steel lunch carrier with a marigold ring round it. */
-function tiffin(fake = false): THREE.BufferGeometry {
-  const g = new Geo(), a = fake ? '#e9c9cf' : '#e4e9ee', b = fake ? '#c79aa6' : '#b3bfca';
+function tiffin(decoy = false): THREE.BufferGeometry {
+  const g = new Geo(), a = decoy ? '#e9c9cf' : '#e4e9ee', b = decoy ? '#c79aa6' : '#b3bfca';
   for (let i = 0; i < 3; i++) g.tube(0.52, 0.52, 0.36, a, [0, 0.24 + i * 0.42, 0], undefined, 12).tube(0.56, 0.56, 0.06, b, [0, 0.44 + i * 0.42, 0], undefined, 12);
   g.tube(0.3, 0.5, 0.16, a, [0, 1.38, 0], undefined, 12);
   for (const x of [-0.6, 0.6]) g.box(0.08, 1.5, 0.16, b, [x, 0.85, 0]);
-  g.box(1.28, 0.1, 0.16, b, [0, 1.62, 0]).tube(0.09, 0.09, 0.5, fake ? '#7b3fc4' : '#e63b4e', [0, 1.68, 0], [0, 0, Math.PI / 2], 6);
+  g.box(1.28, 0.1, 0.16, b, [0, 1.62, 0]).tube(0.09, 0.09, 0.5, decoy ? '#7b3fc4' : '#e63b4e', [0, 1.68, 0], [0, 0, Math.PI / 2], 6);
   // Marigolds round the middle. They are thumb-sized on screen, so the plainest ball will do.
   for (let i = 0; i < 10; i++) { const t = (i / 10) * Math.PI * 2; g.ball(0.15, i % 2 ? '#ffb01f' : '#ff7a3d', [Math.cos(t) * 0.62, 0.86 + Math.sin(t * 2) * 0.05, Math.sin(t) * 0.62], undefined, 0); }
   return g.bake();
@@ -591,24 +591,24 @@ function makeThings(): Record<string, THREE.Object3D> {
   bird.scale.setScalar(1.15);
   const spiky = new THREE.Mesh(rambutan(), mat);
   spiky.geometry.userData.shared = true;
-  const fake = new THREE.Mesh(tiffin(true).translate(0, 0.72, 0).scale(CRATE, CRATE, CRATE), mat);
-  fake.geometry.userData.shared = true;
+  const decoy = new THREE.Mesh(tiffin(true).translate(0, 0.72, 0).scale(CRATE, CRATE, CRATE), mat);
+  decoy.geometry.userData.shared = true;
   return {
     rocket: make((g) => g.tube(0.2, 0.2, 0.8, '#e63b4e', [0, 0, 0], [Math.PI / 2, 0, 0], 10).tube(0.21, 0.21, 0.16, '#ffd25e', [0, 0, -0.2], [Math.PI / 2, 0, 0], 10).add(new THREE.ConeGeometry(0.26, 0.42, 10), '#0f9fa8', [0, 0, -0.6], [-Math.PI / 2, 0, 0]).tube(0.035, 0.035, 1.7, '#c79358', [0.18, 0, 0.7], [Math.PI / 2, 0, 0], 6)),
     bullet: make((g) => g.tube(0.09, 0.09, 0.66, '#ffe08a', [0, 0, 0], [Math.PI / 2, 0, 0], 6).tube(0.12, 0.12, 0.28, '#ff7a3d', [0, 0, -0.2], [Math.PI / 2, 0, 0], 6), glow),
-    coconut: make((g) => { g.ball(0.5, '#7a4a28', [0, 0, 0], [1, 1.12, 1], 2); for (let i = 0; i < 3; i++) g.ball(0.08, '#2b1a2b', [Math.cos(i * 2.1) * 0.17, 0.52, Math.sin(i * 2.1) * 0.17]); }),
+    grenade: make((g) => { g.ball(0.5, '#7a4a28', [0, 0, 0], [1, 1.12, 1], 2); for (let i = 0; i < 3; i++) g.ball(0.08, '#2b1a2b', [Math.cos(i * 2.1) * 0.17, 0.52, Math.sin(i * 2.1) * 0.17]); }),
     mine: make((g) => { g.tube(0.62, 0.68, 0.15, '#7b3fc4', [0, 0.1, 0], undefined, 18).tube(0.42, 0.42, 0.06, '#ffd25e', [0, 0.2, 0], undefined, 14).tube(0.24, 0.24, 0.06, '#e63b4e', [0, 0.25, 0], undefined, 12); for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; g.box(0.11, 0.1, 0.46, '#ffe08a', [Math.cos(a) * 0.66, 0.13, Math.sin(a) * 0.66], [0, -a + 0.6, 0]); } }),
-    fake,
+    decoy,
     // A great big firecracker on wheels of smoke.
-    gundu: make((g) => { g.tube(0.72, 0.72, 1.7, '#d42e44', [0, 0, 0], [Math.PI / 2, 0, 0], 18).tube(0.76, 0.76, 0.24, '#ffc52e', [0, 0, -0.5], [Math.PI / 2, 0, 0], 18).tube(0.76, 0.76, 0.24, '#1f9d92', [0, 0, 0.5], [Math.PI / 2, 0, 0], 18).add(new THREE.ConeGeometry(0.72, 0.6, 18), '#ffc52e', [0, 0, -1.14], [-Math.PI / 2, 0, 0]).tube(0.05, 0.05, 0.5, '#6d4a5e', [0, 0.2, 1.05], [Math.PI / 2 - 0.5, 0, 0], 6); for (let i = 0; i < 8; i++) g.box(0.24, 0.04, 0.24, '#fff3e4', [Math.cos((i / 8) * 6.28) * 0.72, Math.sin((i / 8) * 6.28) * 0.72, 0], [0, 0, (i / 8) * 6.28 + Math.PI / 2]); }),
-    jack: make((g) => { g.ball(0.62, '#8fae3a', [0, 0, 0], [1, 1.3, 1], 2); for (let i = 0; i < 40; i++) { const y = 1 - (i / 39) * 2, r = Math.sqrt(1 - y * y), a = i * 2.4; g.add(new THREE.ConeGeometry(0.075, 0.13, 4), i % 3 ? '#a9c552' : '#7d9a30', [Math.cos(a) * r * 0.64, y * 0.82, Math.sin(a) * r * 0.64], [0, 0, 0]); } g.tube(0.07, 0.07, 0.34, '#7a5a34', [0, 0.95, 0], undefined, 6).tube(0.66, 0.66, 0.1, '#5a2a4e', [0, 0.1, 0], undefined, 14).ball(0.12, '#ff5f7e', [0, 0.1, -0.66]); }),
-    gola: make((g) => g.ball(0.42, '#eafaff', [0, 0, 0], undefined, 2).ball(0.4, '#ff6f9c', [0, 0.1, 0], [1.02, 0.86, 1.02], 2).ball(0.36, '#ffc93d', [0, 0.2, 0], [0.96, 0.74, 0.96], 2).tube(0.045, 0.045, 0.6, '#e0b27a', [0, -0.55, 0], undefined, 6)),
-    crow: bird,
-    gun: make((g) => g.tube(0.08, 0.1, 0.7, '#8d5a34', [0, -0.1, 0], undefined, 7).tube(0.07, 0.08, 0.6, '#8d5a34', [-0.2, 0.42, 0], [0, 0, 0.6], 7).tube(0.07, 0.08, 0.6, '#8d5a34', [0.2, 0.42, 0], [0, 0, -0.6], 7).box(0.05, 0.05, 0.7, '#e63b4e', [-0.36, 0.64, 0.3], [0, 0.45, 0]).box(0.05, 0.05, 0.7, '#e63b4e', [0.36, 0.64, 0.3], [0, -0.45, 0]).box(0.24, 0.16, 0.1, '#5a2a4e', [0, 0.64, 0.62])),
-    spikes: spiky,
-    star: make((g) => { for (let i = 0; i < 5; i++) { const a = (i / 5) * Math.PI * 2; g.add(new THREE.ConeGeometry(0.3, 0.75, 4).scale(1, 1, 0.5), '#ffc52e', [Math.sin(a) * 0.5, Math.cos(a) * 0.5, 0], [0, 0, -a]); } g.ball(0.42, '#ffd75e', [0, 0, 0], [1, 1, 0.55]); }, glow),
-    mango: make((g) => g.ball(0.46, '#ffb01f', [0, 0, 0], [0.86, 1.12, 0.78], 2).ball(0.32, '#f2703a', [0.18, 0.16, 0], [0.8, 1, 0.8], 2).tube(0.03, 0.04, 0.2, '#6d4a2e', [0, 0.58, 0], undefined, 6).box(0.4, 0.04, 0.17, '#3aa655', [0.22, 0.62, 0], [0, 0, 0.35])),
-    laddu: make((g) => { g.ball(0.36, '#f2a024', [0, 0, 0], undefined, 2); for (let i = 0; i < 14; i++) { const y = 1 - (i / 13) * 2, r = Math.sqrt(1 - y * y), a = i * 2.4; g.ball(0.07, ['#ffc95a', '#d97f16', '#3aa655'][i % 7 ? i % 2 : 2], [Math.cos(a) * r * 0.34, y * 0.34, Math.sin(a) * r * 0.34]); } }),
+    cannon: make((g) => { g.tube(0.72, 0.72, 1.7, '#d42e44', [0, 0, 0], [Math.PI / 2, 0, 0], 18).tube(0.76, 0.76, 0.24, '#ffc52e', [0, 0, -0.5], [Math.PI / 2, 0, 0], 18).tube(0.76, 0.76, 0.24, '#1f9d92', [0, 0, 0.5], [Math.PI / 2, 0, 0], 18).add(new THREE.ConeGeometry(0.72, 0.6, 18), '#ffc52e', [0, 0, -1.14], [-Math.PI / 2, 0, 0]).tube(0.05, 0.05, 0.5, '#6d4a5e', [0, 0.2, 1.05], [Math.PI / 2 - 0.5, 0, 0], 6); for (let i = 0; i < 8; i++) g.box(0.24, 0.04, 0.24, '#fff3e4', [Math.cos((i / 8) * 6.28) * 0.72, Math.sin((i / 8) * 6.28) * 0.72, 0], [0, 0, (i / 8) * 6.28 + Math.PI / 2]); }),
+    sticky: make((g) => { g.ball(0.62, '#8fae3a', [0, 0, 0], [1, 1.3, 1], 2); for (let i = 0; i < 40; i++) { const y = 1 - (i / 39) * 2, r = Math.sqrt(1 - y * y), a = i * 2.4; g.add(new THREE.ConeGeometry(0.075, 0.13, 4), i % 3 ? '#a9c552' : '#7d9a30', [Math.cos(a) * r * 0.64, y * 0.82, Math.sin(a) * r * 0.64], [0, 0, 0]); } g.tube(0.07, 0.07, 0.34, '#7a5a34', [0, 0.95, 0], undefined, 6).tube(0.66, 0.66, 0.1, '#5a2a4e', [0, 0.1, 0], undefined, 14).ball(0.12, '#ff5f7e', [0, 0.1, -0.66]); }),
+    cryo: make((g) => g.ball(0.42, '#eafaff', [0, 0, 0], undefined, 2).ball(0.4, '#ff6f9c', [0, 0.1, 0], [1.02, 0.86, 1.02], 2).ball(0.36, '#ffc93d', [0, 0.2, 0], [0.96, 0.74, 0.96], 2).tube(0.045, 0.045, 0.6, '#e0b27a', [0, -0.55, 0], undefined, 6)),
+    drone: bird,
+    turret: make((g) => g.tube(0.08, 0.1, 0.7, '#8d5a34', [0, -0.1, 0], undefined, 7).tube(0.07, 0.08, 0.6, '#8d5a34', [-0.2, 0.42, 0], [0, 0, 0.6], 7).tube(0.07, 0.08, 0.6, '#8d5a34', [0.2, 0.42, 0], [0, 0, -0.6], 7).box(0.05, 0.05, 0.7, '#e63b4e', [-0.36, 0.64, 0.3], [0, 0.45, 0]).box(0.05, 0.05, 0.7, '#e63b4e', [0.36, 0.64, 0.3], [0, -0.45, 0]).box(0.24, 0.16, 0.1, '#5a2a4e', [0, 0.64, 0.62])),
+    blades: spiky,
+    overdrive: make((g) => { for (let i = 0; i < 5; i++) { const a = (i / 5) * Math.PI * 2; g.add(new THREE.ConeGeometry(0.3, 0.75, 4).scale(1, 1, 0.5), '#ffc52e', [Math.sin(a) * 0.5, Math.cos(a) * 0.5, 0], [0, 0, -a]); } g.ball(0.42, '#ffd75e', [0, 0, 0], [1, 1, 0.55]); }, glow),
+    cell: make((g) => g.ball(0.46, '#ffb01f', [0, 0, 0], [0.86, 1.12, 0.78], 2).ball(0.32, '#f2703a', [0.18, 0.16, 0], [0.8, 1, 0.8], 2).tube(0.03, 0.04, 0.2, '#6d4a2e', [0, 0.58, 0], undefined, 6).box(0.4, 0.04, 0.17, '#3aa655', [0.22, 0.62, 0], [0, 0, 0.35])),
+    scrap: make((g) => { g.ball(0.36, '#f2a024', [0, 0, 0], undefined, 2); for (let i = 0; i < 14; i++) { const y = 1 - (i / 13) * 2, r = Math.sqrt(1 - y * y), a = i * 2.4; g.ball(0.07, ['#ffc95a', '#d97f16', '#3aa655'][i % 7 ? i % 2 : 2], [Math.cos(a) * r * 0.34, y * 0.34, Math.sin(a) * r * 0.34]); } }),
     key: make((g) => g.add(new THREE.TorusGeometry(0.34, 0.1, 8, 18), '#ffc52e', [0, 0.6, 0]).box(0.16, 1.1, 0.12, '#ffc52e', [0, -0.25, 0]).box(0.34, 0.14, 0.12, '#ffc52e', [0.2, -0.7, 0]).box(0.26, 0.14, 0.12, '#ffc52e', [0.17, -0.45, 0]).box(0.4, 0.5, 0.08, '#e63b4e', [-0.42, 0.25, 0], [0, 0, 0.3])),
   };
 }

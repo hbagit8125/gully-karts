@@ -10,27 +10,27 @@ type Tex = 'plaster' | 'concrete' | 'tile' | 'wood' | 'corrugated' | 'grass' | '
 type Theme = Partial<Record<Paint, [string, Tex]>> & { houses: boolean };
 
 const THEMES: Record<ArenaId, Theme> = {
-  gully: {
+  plaza: {
     houses: true, road: ['#9c8d92', 'asphalt'], floor: ['#d8b48e', 'concrete'], roof: ['#d4693f', 'tile'], wood: ['#c08a52', 'wood'], trim: ['#fbeedb', 'plaster'],
     wallA: ['#2fb3a8', 'plaster'], wallB: ['#ef6f91', 'plaster'], wallC: ['#f7c13d', 'plaster'], metal: ['#9fb0b8', 'corrugated'],
   },
-  terrace: {
+  deck: {
     houses: true, floor: ['#d97b58', 'tile'], roof: ['#a58ad6', 'tile'], wood: ['#a86b3d', 'wood'], trim: ['#ffe9cf', 'plaster'],
     wallA: ['#37a6a0', 'plaster'], wallB: ['#f2b13c', 'plaster'], wallC: ['#e4587f', 'plaster'], road: ['#d97b58', 'tile'], metal: ['#9fb0b8', 'corrugated'],
   },
-  harbour: {
+  port: {
     houses: false, floor: ['#b9c6bd', 'concrete'], road: ['#b9c6bd', 'concrete'], roof: ['#d4693f', 'tile'], wood: ['#c79358', 'wood'], trim: ['#fff1d8', 'plaster'],
     wallA: ['#e8503f', 'corrugated'], wallB: ['#f5b531', 'corrugated'], wallC: ['#2b8fb8', 'corrugated'], metal: ['#8799a3', 'corrugated'],
   },
-  maidan: {
+  bowl: {
     houses: true, floor: ['#e2bd8b', 'concrete'], road: ['#e2bd8b', 'concrete'], grass: ['#8cbc58', 'grass'], roof: ['#d4693f', 'tile'], wood: ['#c08a52', 'wood'], trim: ['#fff0dc', 'plaster'],
     wallA: ['#c94f3a', 'plaster'], wallB: ['#f2a53c', 'plaster'], wallC: ['#e5668a', 'plaster'], metal: ['#9fb0b8', 'corrugated'],
   },
-  tea: {
+  canyon: {
     houses: true, floor: ['#cfa577', 'concrete'], road: ['#c79a6c', 'concrete'], grass: ['#7fb650', 'grass'], hedge: ['#3d8a41', 'grass'], roof: ['#d4693f', 'tile'], wood: ['#a9744a', 'wood'], trim: ['#fff0dc', 'plaster'],
     wallA: ['#e9e4d2', 'corrugated'], wallB: ['#c9b79c', 'plaster'], wallC: ['#b7a48b', 'plaster'], metal: ['#9fb0b8', 'corrugated'],
   },
-  backwater: {
+  hydro: {
     houses: true, floor: ['#e6c896', 'concrete'], road: ['#e6c896', 'concrete'], grass: ['#86b954', 'grass'], roof: ['#d4693f', 'tile'], wood: ['#b98251', 'wood'], trim: ['#fff0dc', 'plaster'],
     wallA: ['#2fa79c', 'plaster'], wallB: ['#f2b13c', 'plaster'], wallC: ['#e5668a', 'plaster'], metal: ['#9fb0b8', 'corrugated'],
   },
@@ -186,8 +186,8 @@ export function buildWorld(a: Arena, shadows: boolean): World {
     });
   }
   root.add(sky(a), groundArt(a));
-  if (a.id === 'harbour' || a.id === 'backwater') { const w = water(a); root.add(w.mesh); movers.push(w.move); }
-  const beyond = ({ gully: '#c99f7b', maidan: '#c8b27c', tea: '#86b660' } as Partial<Record<ArenaId, string>>)[a.id];
+  if (a.id === 'port' || a.id === 'hydro') { const w = water(a); root.add(w.mesh); movers.push(w.move); }
+  const beyond = ({ plaza: '#c99f7b', bowl: '#c8b27c', canyon: '#86b660' } as Partial<Record<ArenaId, string>>)[a.id];
   if (beyond) {
     const m = new THREE.Mesh(new THREE.CircleGeometry(290, 40).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: beyond }));
     m.position.y = -0.4;
@@ -459,7 +459,7 @@ function groundArt(a: Arena): THREE.Object3D {
   const g = c.getContext('2d')!, M = S / 2;
   let size = 17;
   const y = 0.03;
-  if (a.id === 'gully') {
+  if (a.id === 'plaza') {
     const rings: [number, string, number][] = [[500, '#ffb01f', 40], [452, '#fff3e4', 36], [410, '#e63b4e', 32], [352, '#ff7a3d', 28], [300, '#ffd25e', 24], [250, '#7b3fc4', 20]];
     for (const [r, h, n] of rings) {
       g.fillStyle = h; g.beginPath();
@@ -467,7 +467,7 @@ function groundArt(a: Arena): THREE.Object3D {
       g.fill();
     }
     for (let i = 0; i < 16; i++) { g.save(); g.translate(M, M); g.rotate((i / 16) * Math.PI * 2); g.fillStyle = i % 2 ? '#3aa655' : '#fff3e4'; g.beginPath(); g.ellipse(0, -381, 20, 26, 0, 0, 7); g.fill(); g.restore(); }
-  } else if (a.id === 'maidan') {
+  } else if (a.id === 'bowl') {
     size = 58;
     // A broad flower ring round the stage.
     for (const [r, h, n, w] of [[486, '#ff7a3d', 60, 18], [452, '#ffd25e', 56, 14], [424, '#ec3f93', 52, 12]] as const) {
@@ -475,9 +475,9 @@ function groundArt(a: Arena): THREE.Object3D {
       for (let i = 0; i <= n * 6; i++) { const t = (i / (n * 6)) * Math.PI * 2, q = r * (1 - 0.02 * Math.abs(Math.sin((t * n) / 2))); g.lineTo(M + Math.cos(t) * q, M + Math.sin(t) * q); }
       g.stroke();
     }
-  } else if (a.id === 'tea' || a.id === 'backwater') {
+  } else if (a.id === 'canyon' || a.id === 'hydro') {
     return new THREE.Group();
-  } else if (a.id === 'terrace') {
+  } else if (a.id === 'deck') {
     size = 42;
     g.strokeStyle = 'rgba(255,240,220,.75)'; g.lineWidth = 9;
     g.strokeRect(30, 30, S - 60, S - 60); g.beginPath(); g.arc(M, M, 330, 0, 7); g.stroke();

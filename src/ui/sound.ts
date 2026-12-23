@@ -64,14 +64,14 @@ class Sound {
     else if (kind === 'pick') [660, 880, 1320].forEach((f, i) => this.tone('triangle', f, f, i * 0.06, 0.14, 0.24 * n));
     else if (kind === 'fire') {
       if (what === 'rocket') { this.hiss(0, 0.5, 0.45 * n, 900, 5200); this.tone('sawtooth', 300, 900, 0, 0.3, 0.08 * n); }
-      else if (what === 'rapid') this.hiss(0, 0.06, 0.5 * n, 6000, 1500);
-      else if (what === 'gun') { this.hiss(0, 0.05, 0.22 * n, 3500, 900); this.tone('triangle', 700, 380, 0, 0.05, 0.12 * n); }
-      else if (what === 'gundu') { this.hiss(0, 1.1, 0.7 * n, 500, 2600); this.tone('sawtooth', 90, 190, 0, 0.9, 0.2 * n); }
-      else if (what === 'gola') { this.tone('sine', 900, 1500, 0, 0.14, 0.25 * n); this.hiss(0, 0.2, 0.2 * n, 7000, 4000); }
-      else if (what === 'crow') for (const t of [0, 0.2]) { this.tone('sawtooth', 620, 430, t, 0.15, 0.17 * n); this.hiss(t, 0.14, 0.2 * n, 2600, 900); }
-      else if (what === 'spikes') { this.hiss(0, 0.5, 0.35 * n, 800, 3500); [330, 392, 494].forEach((f, i) => this.tone('square', f, f, i * 0.07, 0.1, 0.1 * n)); }
-      else if (what === 'coconut' || what === 'jack') this.tone('sine', 220, 520, 0, 0.18, 0.4 * n);
-      else if (what === 'star') [523, 659, 784, 1047].forEach((f, i) => this.tone('square', f, f, i * 0.07, 0.12, 0.1 * n));
+      else if (what === 'mg') this.hiss(0, 0.06, 0.5 * n, 6000, 1500);
+      else if (what === 'turret') { this.hiss(0, 0.05, 0.22 * n, 3500, 900); this.tone('triangle', 700, 380, 0, 0.05, 0.12 * n); }
+      else if (what === 'cannon') { this.hiss(0, 1.1, 0.7 * n, 500, 2600); this.tone('sawtooth', 90, 190, 0, 0.9, 0.2 * n); }
+      else if (what === 'cryo') { this.tone('sine', 900, 1500, 0, 0.14, 0.25 * n); this.hiss(0, 0.2, 0.2 * n, 7000, 4000); }
+      else if (what === 'drone') for (const t of [0, 0.2]) { this.tone('sawtooth', 620, 430, t, 0.15, 0.17 * n); this.hiss(t, 0.14, 0.2 * n, 2600, 900); }
+      else if (what === 'blades') { this.hiss(0, 0.5, 0.35 * n, 800, 3500); [330, 392, 494].forEach((f, i) => this.tone('square', f, f, i * 0.07, 0.1, 0.1 * n)); }
+      else if (what === 'grenade' || what === 'sticky') this.tone('sine', 220, 520, 0, 0.18, 0.4 * n);
+      else if (what === 'overdrive') [523, 659, 784, 1047].forEach((f, i) => this.tone('square', f, f, i * 0.07, 0.12, 0.1 * n));
       else this.tone('triangle', 300, 120, 0, 0.16, 0.35 * n);
     } else if (kind === 'grab') {
       if (what === 'key') [392, 523, 659, 784].forEach((f, i) => this.tone('square', f, f, i * 0.09, 0.14, 0.12 * n));

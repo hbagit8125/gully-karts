@@ -43,7 +43,7 @@ export function App() {
   }, [prefs, g]);
   // Only a change of this choice redoes the picture, so graphics that were lowered by themselves stay low.
   useEffect(() => { g.stage.quality = prefs.quality === 'low' ? 'low' : 'high'; }, [prefs.quality, g]);
-  useEffect(() => { if (location.protocol === 'http:') fetch('/lan.json').then((r) => (r.ok ? r.json() : null)).then((j) => { if (j?.gully) setLan(true); }).catch(() => {}); }, []);
+  useEffect(() => { if (location.protocol === 'http:') fetch('/lan.json').then((r) => (r.ok ? r.json() : null)).then((j) => { if (j?.plaza) setLan(true); }).catch(() => {}); }, []);
   useEffect(() => { const f = () => { const c = cleanCode(location.hash); if (c.length === 4 && !g.room) { setCode(c); setScreen('join'); } }; addEventListener('hashchange', f); return () => removeEventListener('hashchange', f); }, [g]);
 
   const room = g.room, state = room?.client.state;
@@ -190,7 +190,7 @@ function Rivals({ me, onBack }: { me: Me; onBack: () => void }) {
           {tile(mine.deaths ? (mine.smashes / mine.deaths).toFixed(2) : mine.smashes, 'Smash ratio')}{tile(mine.revenge, 'Revenge smashes')}{tile(mine.streak, 'Best run')}
         </dl>
         <h2>Badges, {BADGES.filter((b) => b.got(mine)).length} of {BADGES.length}</h2>
-        <ul className="badges">{BADGES.map((b) => <li key={b.name} className={b.got(mine) ? 'got' : ''}><Icon n={b.got(mine) ? 'star' : 'unstar'} s={24} /><span><b>{b.name}</b><small>{b.got(mine) ? `Done. ${b.how}` : b.how}</small></span></li>)}</ul>
+        <ul className="badges">{BADGES.map((b) => <li key={b.name} className={b.got(mine) ? 'got' : ''}><Icon n={b.got(mine) ? 'overdrive' : 'unstar'} s={24} /><span><b>{b.name}</b><small>{b.got(mine) ? `Done. ${b.how}` : b.how}</small></span></li>)}</ul>
         <p className="note">Matches against bots count here. Everything stays on this phone, and nothing in the garage is locked.</p>
       </> : !matches.length ? <p className="note">Play a match with friends and it shows up here: who wins, who smashes whom, and who owes whom revenge.</p> : <>
         <table className="table">

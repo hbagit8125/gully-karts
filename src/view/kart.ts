@@ -8,7 +8,7 @@ export const PAINTS: { name: string; hex: string; trim: string }[] = [
   { name: 'Marigold', hex: '#ffb01f', trim: '#e4405f' }, { name: 'Chilli', hex: '#e63b4e', trim: '#ffd25e' },
   { name: 'Peacock', hex: '#0f9fa8', trim: '#ffb01f' }, { name: 'Jamun', hex: '#7b3fc4', trim: '#ff9db5' },
   { name: 'Mango leaf', hex: '#3aa655', trim: '#ffe08a' }, { name: 'Rani pink', hex: '#ec3f93', trim: '#46d3c6' },
-  { name: 'Monsoon', hex: '#2f6fd6', trim: '#ffd25e' }, { name: 'Tender coconut', hex: '#b9d94c', trim: '#7a4a28' },
+  { name: 'Monsoon', hex: '#2f6fd6', trim: '#ffd25e' }, { name: 'Tender grenade', hex: '#b9d94c', trim: '#7a4a28' },
   { name: 'Limewash', hex: '#f6ecf5', trim: '#e63b4e' }, { name: 'Night', hex: '#46305a', trim: '#46d3c6' },
   { name: 'Brick', hex: '#b5482e', trim: '#ffe08a' }, { name: 'Lotus', hex: '#ff9db5', trim: '#7b3fc4' },
   { name: 'Auto black', hex: '#2e2638', trim: '#ffc52e' }, { name: 'Parrot', hex: '#12a86b', trim: '#e63b4e' },
@@ -205,7 +205,7 @@ export function rambutan(): THREE.BufferGeometry {
   return g.bake();
 }
 
-/** The road roller you become with the keys: a big drum in front and a yellow engine behind. */
+/** The road titan you become with the keys: a big drum in front and a yellow engine behind. */
 function rollerGeometry(): THREE.BufferGeometry {
   const g = new Geo(), y = '#ffc52e', d = '#4a3558';
   g.soft(1.9, 1.3, 2.4, 0.2, y, [0, 1.55, 0.95]).box(1.94, 0.2, 2.44, d, [0, 1.1, 0.95]).soft(1.5, 0.3, 1, 0.1, d, [0, 2.3, 1.5]);
@@ -246,7 +246,7 @@ function shadowTexture() {
 
 export interface Pose {
   x: number; y: number; z: number; yaw: number; vx: number; vz: number; grounded: boolean;
-  shield: boolean; star: boolean; boost: boolean; spikes: boolean; frozen: boolean; roller: boolean; crowned: boolean;
+  shield: boolean; overdrive: boolean; boost: boolean; blades: boolean; frozen: boolean; titan: boolean; crowned: boolean;
   /** Only the shadow shows. */
   ghost: boolean;
   scale: number; groundY: number;
@@ -358,18 +358,18 @@ export class KartModel {
     if (m) this.gear.add(m);
   }
 
-  private become(roller: boolean) {
-    this.kart.visible = !roller;
-    for (const c of this.body.children) if (c !== this.head) c.visible = !roller;
-    if (roller && !this.machine) {
+  private become(titan: boolean) {
+    this.kart.visible = !titan;
+    for (const c of this.body.children) if (c !== this.head) c.visible = !titan;
+    if (titan && !this.machine) {
       const root = new THREE.Group(), front = new THREE.Mesh(drumGeometry(1.1, 2.4), paintMat), rear = new THREE.Mesh(drumGeometry(0.75, 2.1), paintMat);
       front.position.set(0, 1.1, -1.55); rear.position.set(0, 0.75, 1.35);
       root.add(new THREE.Mesh(rollerGeometry(), paintMat), front, rear);
       this.machine = { root, drums: [front, rear] };
       this.body.add(root);
     }
-    if (this.machine) this.machine.root.visible = roller;
-    if (roller) this.head.position.set(0, 2.45, 0.7); else this.head.position.copy(this.seat);
+    if (this.machine) this.machine.root.visible = titan;
+    if (titan) this.head.position.set(0, 2.45, 0.7); else this.head.position.copy(this.seat);
   }
 
   pose(o: Pose, t: number, dt: number) {
@@ -398,7 +398,7 @@ export class KartModel {
     this.root.rotation.set(this.pitch, o.yaw, this.lean, 'YXZ');
     this.root.scale.setScalar(o.scale);
     this.solid.visible = !o.ghost;
-    if (o.roller !== !!this.machine?.root.visible) this.become(o.roller);
+    if (o.titan !== !!this.machine?.root.visible) this.become(o.titan);
     this.body.rotation.z = -this.roll;
     this.body.rotation.x = this.dive;
     this.body.position.y = this.sink + (o.grounded ? Math.sin(t * 31 + this.slot) * 0.01 * Math.min(1, Math.abs(speed) / 8) : 0.05);
@@ -409,24 +409,24 @@ export class KartModel {
     this.shadow.position.set(0.1, (o.groundY - o.y) / o.scale + 0.05, 0.08);
     this.shadow.visible = o.groundY > -1e6;
     this.shadow.rotation.x = this.pitch * (o.grounded ? 0 : -1);
-    const fall = Math.max(0, o.y - o.groundY), wide = o.roller ? 1.7 : 1;
+    const fall = Math.max(0, o.y - o.groundY), wide = o.titan ? 1.7 : 1;
     this.shadow.scale.set(wide * (1 + fall * 0.05), 1, wide * (1 + fall * 0.05));
     (this.shadow.material as THREE.MeshBasicMaterial).opacity = 0.62 * Math.max(0.25, 1 - fall * 0.12) * (o.ghost ? 1.25 : 1);
-    this.shield.visible = (o.shield || o.star) && !o.ghost;
+    this.shield.visible = (o.shield || o.overdrive) && !o.ghost;
     if (this.shield.visible) {
       const m = this.shield.material as THREE.MeshBasicMaterial;
-      if (o.star) m.color.setHSL((t * 1.4) % 1, 0.95, 0.62); else m.color.set('#9af0e4');
-      m.opacity = o.star ? 0.34 : 0.16 + 0.08 * Math.sin(t * 12);
+      if (o.overdrive) m.color.setHSL((t * 1.4) % 1, 0.95, 0.62); else m.color.set('#9af0e4');
+      m.opacity = o.overdrive ? 0.34 : 0.16 + 0.08 * Math.sin(t * 12);
       this.shield.scale.setScalar(1 + Math.sin(t * 9) * 0.03);
     }
-    this.flame.visible = (o.boost || o.star) && !o.ghost && !o.roller;
+    this.flame.visible = (o.boost || o.overdrive) && !o.ghost && !o.titan;
     this.flame.scale.set(1, 1, 0.8 + Math.sin(t * 60) * 0.25);
     this.ice.visible = o.frozen;
     this.crown.visible = o.crowned;
     this.crown.rotation.y = t * 1.5;
-    this.ring.visible = o.spikes;
-    if (o.spikes && !this.ring.children.length) for (let i = 0; i < 5; i++) { const m = new THREE.Mesh(ramb(), paintMat), a = (i / 5) * Math.PI * 2; m.position.set(Math.cos(a) * 1.95, 0.75, Math.sin(a) * 1.95); m.scale.setScalar(1.25); this.ring.add(m); }
-    if (o.spikes) { this.ring.rotation.y = t * 5; for (const m of this.ring.children) m.rotation.x = t * 4; }
+    this.ring.visible = o.blades;
+    if (o.blades && !this.ring.children.length) for (let i = 0; i < 5; i++) { const m = new THREE.Mesh(ramb(), paintMat), a = (i / 5) * Math.PI * 2; m.position.set(Math.cos(a) * 1.95, 0.75, Math.sin(a) * 1.95); m.scale.setScalar(1.25); this.ring.add(m); }
+    if (o.blades) { this.ring.rotation.y = t * 5; for (const m of this.ring.children) m.rotation.x = t * 4; }
   }
 
   dispose() {

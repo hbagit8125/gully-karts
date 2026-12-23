@@ -20,16 +20,16 @@ export interface Hud {
   driving: boolean;
   /** Whose kart the camera is on when that isn't yours. */
   watching: number;
-  frozen: boolean; roller: boolean; carrying: boolean;
+  frozen: boolean; titan: boolean; carrying: boolean;
   /** Share of a full throw while fire is held. */
   charge: number;
-  rows: { slot: number; name: string; score: number; team: 0 | 1; crown: boolean; flag: boolean; roller: boolean; out: boolean; away: boolean }[];
+  rows: { slot: number; name: string; score: number; team: 0 | 1; crown: boolean; flag: boolean; titan: boolean; out: boolean; away: boolean }[];
   /** Each team's flag: at home, carried by a slot, or lying about. */
   flags: { home: boolean; holder: number }[] | null;
   teams: [number, number];
   ping: number; count: number; respawn: number; crownBy: number; fps: number;
 }
-const EMPTY: Hud = { hp: 100, alive: true, weapon: null, ammo: 0, timeLeft: 0, live: false, rank: 1, driving: true, watching: -1, frozen: false, roller: false, carrying: false, charge: 0, flags: null, rows: [], teams: [0, 0], ping: -1, count: 0, respawn: 0, crownBy: -2, fps: 60 };
+const EMPTY: Hud = { hp: 100, alive: true, weapon: null, ammo: 0, timeLeft: 0, live: false, rank: 1, driving: true, watching: -1, frozen: false, titan: false, carrying: false, charge: 0, flags: null, rows: [], teams: [0, 0], ping: -1, count: 0, respawn: 0, crownBy: -2, fps: 60 };
 
 type Listener = () => void;
 
@@ -166,7 +166,7 @@ export class Game {
       const mine = s.players.find((p) => p.slot === s.slot)?.team === e.team, whose = mine ? 'your' : 'their';
       this.tell(e.what === 'taken' ? `${name(e.slot)} took ${whose} flag` : e.what === 'scored' ? `${name(e.slot)} brought ${whose} flag home and scored` : e.what === 'dropped' ? `${mine ? 'Your' : 'Their'} flag was dropped` : `${mine ? 'Your' : 'Their'} flag is back home`);
       this.changed();
-    } else if (e.t === 'grab' && e.kind === 'key') { this.tell(e.slot === s.slot ? 'You are the road roller. Flatten them' : `${name(e.slot)} is the road roller. Run`); this.changed(); }
+    } else if (e.t === 'grab' && e.kind === 'key') { this.tell(e.slot === s.slot ? 'You are the road titan. Flatten them' : `${name(e.slot)} is the road titan. Run`); this.changed(); }
     if (e.t === 'extra') { this.extra = true; sound.play('go'); this.tell('Level. The next point wins'); this.changed(); }
     if (e.t !== 'smash') return;
     const by = s.players.find((p) => p.slot === e.by), to = s.players.find((p) => p.slot === e.to);
@@ -226,7 +226,7 @@ export class Game {
 
   /** How far a throw is pulled back, from 0 to 1. */
   private pull(me: { weapon: string | null; alive: boolean; frozen: boolean; ammo: number } | undefined, now: number) {
-    if (me?.weapon !== 'jack' || !me.alive || me.frozen || !this.controls.firing) { this.wind = { at: 0, ammo: -1 }; return 0; }
+    if (me?.weapon !== 'sticky' || !me.alive || me.frozen || !this.controls.firing) { this.wind = { at: 0, ammo: -1 }; return 0; }
     if (this.wind.ammo < 0) this.wind = { at: now, ammo: me.ammo };
     return this.wind.ammo === me.ammo ? Math.min(1, Math.max(0.01, (now - this.wind.at) / 1000)) : 0;
   }
@@ -235,7 +235,7 @@ export class Game {
     const c = this.room!.client, s = c.state, me = f.karts.find((k) => k.slot === s.slot);
     const rows = f.karts.map((k) => {
       const p = s.players.find((x) => x.slot === k.slot);
-      return { slot: k.slot, name: p?.name ?? '', score: k.score, team: p?.team ?? (0 as const), crown: f.crown?.holder === k.slot, flag: !!f.flags?.some((x) => x.holder === k.slot), roller: k.roller, out: k.out, away: p?.away ?? false };
+      return { slot: k.slot, name: p?.name ?? '', score: k.score, team: p?.team ?? (0 as const), crown: f.crown?.holder === k.slot, flag: !!f.flags?.some((x) => x.holder === k.slot), titan: k.titan, out: k.out, away: p?.away ?? false };
     }).sort((a, b) => Number(a.out) - Number(b.out) || b.score - a.score || a.slot - b.slot);
     const teams: [number, number] = [0, 0];
     for (const r of rows) teams[r.team] += r.score;
@@ -243,7 +243,7 @@ export class Game {
     if (count !== this.lastCount) { if (count > 0 && count <= 3) sound.play('count'); else if (!count && this.lastCount) sound.play('go'); this.lastCount = count; }
     if (me?.alive && now - this.deadAt > 700) this.death = null;
     this.hud = {
-      driving: own, watching: own ? -1 : eye, frozen: me?.frozen ?? false, roller: me?.roller ?? false, carrying: !!me && (f.crown?.holder === me.slot || !!f.flags?.some((x) => x.holder === me.slot)),
+      driving: own, watching: own ? -1 : eye, frozen: me?.frozen ?? false, titan: me?.titan ?? false, carrying: !!me && (f.crown?.holder === me.slot || !!f.flags?.some((x) => x.holder === me.slot)),
       charge: this.pull(me, now), flags: f.flags,
       hp: me?.hp ?? 0, alive: me?.alive ?? true, weapon: me?.weapon ?? null, ammo: me?.ammo ?? 0, timeLeft: f.timeLeft, live: f.live,
       rank: rows.findIndex((r) => r.slot === s.slot) + 1, rows, teams, ping: Math.round(c.ping), count,

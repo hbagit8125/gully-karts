@@ -158,7 +158,7 @@ export function Lobby({ game, practice, onLeave, onGarage }: { game: Game; pract
                 <button type="button" className="btn quiet slim" onClick={() => set({ weapons: [] })}>All off</button>
                 <button type="button" className="btn quiet slim" onClick={() => { const w = ALL_WEAPONS.filter(() => Math.random() < 0.45); set({ weapons: w.length ? w : ['rocket'] }); }}>Shuffle</button>
               </div>}
-            </div> : <p className="note">{s.mode === 'ladder' ? 'Every tiffin gives you the weapon for your step. Everyone climbs the same steps.' : 'There are no weapons in this mode, only the roller.'}</p>}
+            </div> : <p className="note">{s.mode === 'ladder' ? 'Every tiffin gives you the weapon for your step. Everyone climbs the same steps.' : 'There are no weapons in this mode, only the titan.'}</p>}
             <Toggles label="Twists" note={s.modifiers.map((m) => `${MODIFIER[m].name}: ${MODIFIER[m].how.toLowerCase()}`).join('. ')} values={s.modifiers} disabled={!admin} options={ALL_MODIFIERS.map((v) => ({ v, name: MODIFIER[v].name }))} onChange={(_, m) => set({ modifiers: toggleTwist(s.modifiers, m) })} />
             {admin && (naming === null
               ? <button type="button" className="btn quiet" onClick={() => setNaming('')}>Save these as house rules</button>

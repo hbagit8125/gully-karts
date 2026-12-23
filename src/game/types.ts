@@ -4,9 +4,9 @@ export const TICK_RATE = 60;
 export const DT = 1 / TICK_RATE;
 export const MAX_PLAYERS = 12;
 
-export type WeaponId = 'rocket' | 'rapid' | 'coconut' | 'mine' | 'fake' | 'star' | 'gun' | 'gundu' | 'jack' | 'spikes' | 'gola' | 'crow';
-export type ModeId = 'ffa' | 'crown' | 'mango' | 'laddu' | 'flag' | 'lives' | 'ladder' | 'roller';
-export type ArenaId = 'gully' | 'terrace' | 'harbour' | 'maidan' | 'tea' | 'backwater';
+export type WeaponId = 'rocket' | 'mg' | 'grenade' | 'mine' | 'decoy' | 'overdrive' | 'turret' | 'cannon' | 'sticky' | 'blades' | 'cryo' | 'drone';
+export type ModeId = 'ffa' | 'crown' | 'cell' | 'scrap' | 'flag' | 'lives' | 'ladder' | 'titan';
+export type ArenaId = 'plaza' | 'deck' | 'port' | 'bowl' | 'canyon' | 'hydro';
 export type ModifierId = 'tiny' | 'big' | 'glass' | 'speed' | 'lowgrav' | 'ghost' | 'slippy';
 export type Phase = 'lobby' | 'countdown' | 'playing' | 'results' | 'podium';
 
@@ -15,6 +15,8 @@ export interface Input {
   steer: number;
   throttle: number;
   fire: boolean;
+  /** Held to slide on purpose. */
+  drift?: boolean;
 }
 
 export const NO_INPUT: Input = { steer: 0, throttle: 0, fire: false };
@@ -31,8 +33,10 @@ export interface KartBody {
   /** How fast the kart is turning, in radians a second. It builds up and dies away, which gives the kart weight. */
   spin: number;
   grounded: boolean;
-  /** Seconds left of extra speed from a boost pad. */
+  /** Seconds left of extra speed from a speed pad or a good drift. */
   boost: number;
+  /** Seconds of sliding with the drift key held. */
+  drift: number;
 }
 
 /** What the match does to a kart's driving right now. The host works it out and phones use the same numbers. */
@@ -57,14 +61,14 @@ export interface Kart extends KartBody {
   fireHeld: boolean;
   /** Seconds left of spawn protection. */
   shield: number;
-  /** Seconds left of the star. */
-  star: number;
+  /** Seconds left of the overdrive. */
+  overdrive: number;
   /** Seconds left of the spiky ring. */
-  spikes: number;
+  blades: number;
   /** Seconds left inside a block of ice. */
   frozen: number;
-  /** Seconds left as the road roller. */
-  roller: number;
+  /** Seconds left as the road titan. */
+  titan: number;
   /** How long fire has been held for a weapon that is thrown further the longer you hold. */
   charge: number;
   /** Lost the last life. Such a kart stays out until the round ends. */
@@ -88,7 +92,7 @@ export interface Kart extends KartBody {
   owes: number;
 }
 
-export type ThingKind = 'rocket' | 'bullet' | 'coconut' | 'mine' | 'fake' | 'gundu' | 'jack' | 'gola' | 'crow' | 'mango' | 'laddu' | 'key';
+export type ThingKind = 'rocket' | 'bullet' | 'grenade' | 'mine' | 'decoy' | 'cannon' | 'sticky' | 'cryo' | 'drone' | 'cell' | 'scrap' | 'key';
 /** Things lying about that anyone may collect belong to nobody. */
 export const NOBODY = 15;
 
@@ -148,12 +152,12 @@ export interface Settings {
   rounds: number;
 }
 
-export const ALL_WEAPONS: WeaponId[] = ['rocket', 'rapid', 'coconut', 'mine', 'fake', 'star', 'gun', 'gundu', 'jack', 'spikes', 'gola', 'crow'];
+export const ALL_WEAPONS: WeaponId[] = ['rocket', 'mg', 'grenade', 'mine', 'decoy', 'overdrive', 'turret', 'cannon', 'sticky', 'blades', 'cryo', 'drone'];
 export const ALL_MODIFIERS: ModifierId[] = ['tiny', 'big', 'glass', 'speed', 'lowgrav', 'ghost', 'slippy'];
 
 export const DEFAULT_SETTINGS: Settings = {
   mode: 'ffa',
-  arena: 'gully',
+  arena: 'plaza',
   format: 'time',
   minutes: 3,
   target: 10,
@@ -167,13 +171,16 @@ export const DEFAULT_SETTINGS: Settings = {
 };
 
 /** How a kart was smashed. */
-export type How = WeaponId | 'fall' | 'roller';
+export type How = WeaponId | 'fall' | 'titan';
 
 export type GameEvent =
   /** `chain` counts smashes in quick succession, `streak` those since the smasher was last smashed. */
-  | { t: 'smash'; by: number; to: number; how: How; line: number; chain: number; streak: number; revenge: boolean }
-  | { t: 'boom'; x: number; y: number; z: number; r: number }
-  | { t: 'hit'; to: number; by: number; dmg: number }
+  | { t: 'smash'; by: number; to: number; how: How; line: number; chain: number; streak: number; revenge: boolean; /** Which way the wreck is thrown. */ dx: number; dz: number }
+  | { t: 'boom'; x: number; y: number; z: number; r: number; how: WeaponId }
+  /** `dx, dz` points the way the hit was travelling. */
+  | { t: 'hit'; to: number; by: number; dmg: number; how: WeaponId; dx: number; dz: number }
+  /** Two karts ran into each other this fast. */
+  | { t: 'bump'; a: number; b: number; v: number }
   | { t: 'pick'; slot: number; weapon: WeaponId }
   | { t: 'fire'; slot: number; weapon: WeaponId }
   | { t: 'spawn'; slot: number }
