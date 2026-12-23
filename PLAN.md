@@ -20,6 +20,10 @@ The reviewed plan with the reasoning is in the Claude doc "Gully Karts build pla
 | 5. Make it yours | Faces, smash lines, recorded horn, rivalries, house rules, tournament, chat and mirror are built | An arena based on a place the group knows |
 | 6. Release | Laptop hosting and how-to-play are built | Older phones, one full match night |
 
+## Tested on 23 December 2026
+
+A separate tester played six versions in real browsers: phone rooms, laptop rooms, solo, every mode, arena and weapon, tournaments, photos, horns, coming back to a seat, and screens from 320 to 2560 px. All confirmed bugs are fixed. Real phones, a real hotspot, iPhones, the public PeerJS server and the Vercel site are not tested yet.
+
 ## Known limits
 
 - The match pauses while the host's phone is locked or on another app.

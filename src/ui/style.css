@@ -205,7 +205,7 @@ fieldset:disabled .chip[aria-pressed='false'] { opacity: .6; }
 .mid { position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%); width: max-content; max-width: min(600px, 86vw); text-align: center; font-size: 19px; font-weight: 700; }
 .mid.count, .mid.did { text-shadow: 0 2px 0 var(--ink), 0 0 14px var(--ink), 0 0 5px var(--ink); }
 .mid .big { font: 400 130px/1 var(--sign); color: var(--gold); text-shadow: 0 4px 0 #b3264a, 0 8px 0 var(--ink); animation: pop .3s ease-out; }
-.mid .line { font: 400 30px/1.15 var(--sign); color: var(--gold); overflow-wrap: anywhere; }
+.mid .line { font: 400 30px/1.15 var(--sign); color: var(--gold); overflow-wrap: break-word; } .mid.smashed > div { min-width: 0; }
 .mid.did { top: 27%; animation: pop .22s ease-out; }
 .mid.smashed { display: flex; align-items: center; gap: 18px; padding: 16px 26px; border-radius: 16px; background: var(--panel); text-align: left; animation: pop .22s ease-out; box-shadow: var(--lift); }
 @keyframes pop { from { opacity: 0; scale: .7; } }
@@ -244,6 +244,7 @@ fieldset:disabled .chip[aria-pressed='false'] { opacity: .6; }
   #ui > .panel:not(.wide) { top: 36svh; } .veil .table .face { display: none; } .table td:first-child { gap: 6px; } .slim-off { display: none; } .table th, .table td { padding-inline: 4px; } .table th:not(:first-child) { width: 66px; }
   .board { width: 150px; } .feed li, .notes li { max-width: calc(100vw - 196px); }
   .panel-head, .panel-body, .panel-foot { padding-inline: 18px; }
+  .mid.smashed { gap: 12px; padding: 14px 16px; max-width: calc(100vw - 32px); } .mid.smashed .face { width: 52px; height: 52px; } .mid.smashed .line, .mid.did .line { font-size: 22px; }
   .hud:has(.count .big) .teams { visibility: hidden; } /* 0 and 0 anyway, and the countdown needs the room */
   .hud .tc { top: calc(var(--safe-t) + 54px); } .hud .tl { top: calc(var(--safe-t) + 214px); } .steer { width: 56%; } .feed { margin-top: 200px; } .health { bottom: calc(var(--safe-b) + 146px); width: 52vw; } .mirror { width: 60vw; }
 }

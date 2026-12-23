@@ -63,7 +63,7 @@ export function Match({ game, practice, asking, prefs, setPrefs, onLeave }: { ga
 
       <div className="tc">
         {prefs.mirror && <div className="mirror" ref={mirror} style={h.alive ? undefined : { visibility: 'hidden' }} />}
-        <p className={`timer${h.timeLeft <= 10 && h.live ? ' last' : ''}`} role="timer">{h.timeLeft <= 10 && h.live ? `${Math.ceil(h.timeLeft)} seconds left` : clock(h.timeLeft)}</p>
+        {h.rows.length > 0 && <p className={`timer${h.timeLeft <= 10 && h.live ? ' last' : ''}`} role="timer">{h.timeLeft <= 10 && h.live ? `${Math.ceil(h.timeLeft)} seconds left` : clock(h.timeLeft)}</p>}
         {holder && <p className="holder"><Icon n="crown" s={16} />{holder}</p>}
       </div>
 

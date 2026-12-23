@@ -10,6 +10,7 @@ import QRCode from 'qrcode';
 import { WebSocketServer } from 'ws';
 import { HostSession } from '../src/net/host';
 import type { Link } from '../src/net/protocol';
+import { rank } from './addresses';
 
 const port = Number(process.env.PORT) || 3000;
 const dist = resolve(import.meta.dirname, '../dist');
@@ -20,9 +21,9 @@ if (!existsSync(join(dist, 'index.html'))) {
   process.exit(1);
 }
 
-/** Addresses friends can use, home-network style ones first. */
-const addresses = () => Object.values(networkInterfaces()).flat().filter((i) => i && i.family === 'IPv4' && !i.internal).map((i) => i!.address)
-  .sort((a, b) => Number(b.startsWith('192.168.')) - Number(a.startsWith('192.168.')));
+/** Addresses friends can use, the likeliest first. */
+const addresses = () => rank(Object.entries(networkInterfaces()).flatMap(([name, l]) =>
+  (l ?? []).filter((i) => i.family === 'IPv4' && !i.internal).map((i) => ({ name, address: i.address })))).map((a) => a.address);
 
 const http = createServer((req, res) => {
   let path: string;
@@ -69,7 +70,8 @@ http.listen(port, '0.0.0.0', async () => {
   console.log('\nGully Karts is running on this computer.\n');
   if (!urls.length) { console.log('No network found. Connect to the hotspot, then start this again.'); return; }
   console.log(await QRCode.toString(urls[0], { type: 'terminal', small: true }));
-  console.log(`Friends on the same hotspot open:  ${urls.join('   or   ')}\n`);
+  console.log(`Friends on the same hotspot open:  ${urls[0]}\n`);
+  if (urls.length > 1) console.log(`If that does not open for them, try:  ${urls.slice(1).join('   or   ')}\n`);
   console.log('If it does not load for them, allow Node through this computer\'s firewall.\nPress Ctrl+C to stop.\n');
 });
 process.on('SIGINT', () => { host.close('The laptop stopped the game.'); setTimeout(() => process.exit(0), 200); });

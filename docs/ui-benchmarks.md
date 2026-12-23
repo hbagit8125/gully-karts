@@ -16,7 +16,7 @@ Checked on 23 December 2026 at 320, 390, 768, 844 (sideways phone), 1280 and 256
 | 10 | Use my design system | No system exists for this game | Tokens live at the top of `src/ui/style.css` |
 | 11 | Keep the focus ring | Met | `:focus-visible` everywhere. Tab then Enter or Space presses a button during a match; after a mouse click Space still fires |
 | 12 | Nothing scrolls sideways | Met | Tested at every width, also inside panels: result tables, Rivalries and garage tabs fit at 320 with long names |
-| 13 | No thin small text | Met | Smallest text is 14 px at weight 500 |
+| 13 | No thin small text | Met | Smallest text is 14 px at weight 500. Smash lines drop to 22 px on upright phones so long ones fit without broken words |
 | 14 | Urgency in words | Met | "10 seconds left", "Low health, 24", team names beside team colours |
 | 15 | Full screens in svh | Met | No `vh` |
 | 16 | Tint shadows on color | Met | Plum shadows |

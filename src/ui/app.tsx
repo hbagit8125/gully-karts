@@ -65,6 +65,13 @@ export function App() {
       if (history.state?.room) history.back();
     };
   }, [inRoom, g]);
+  useEffect(() => {
+    if (!asking) return;
+    // First in line, so Escape closes only this question and not what is under it.
+    const f = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); setAsking(false); } };
+    addEventListener('keydown', f, true);
+    return () => removeEventListener('keydown', f, true);
+  }, [asking]);
 
   const inMatch = !!state && state.phase !== 'lobby' && !!state.arena;
   useEffect(() => {
@@ -105,7 +112,7 @@ export function App() {
         : <Lobby game={g} practice={practice} onLeave={leave} onGarage={() => setEditing(true)} />;
     return <>
       {view}
-      {asking && <div className="veil" onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setAsking(false); } }}><Panel title="Leave the room?" foot={<>
+      {asking && <div className="veil"><Panel title="Leave the room?" foot={<>
         <button type="button" className="btn quiet" onClick={leave}>{room.host && !practice ? 'Close the room' : 'Leave'}</button>
         <button type="button" className="btn main" autoFocus onClick={() => setAsking(false)}>Stay</button>
       </>}><p className="note">{room.host && others > 0 ? `You are the host, so this ends the game for ${others === 1 ? 'your friend' : `all ${others} friends`} too.` : practice ? 'The match will end.' : room.host ? 'This closes the room, and its code stops working.' : 'You can come back with the same code.'}</p></Panel></div>}

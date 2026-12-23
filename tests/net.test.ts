@@ -273,6 +273,42 @@ describe('rooms', () => {
     s.run(3000, () => { if (s.host.players.get(b.state.slot)!.away) away++; });
     expect(away).toBe(0);
   });
+  it('nobody is marked away when the host comes back from a frozen page', () => {
+    const { s, a, b } = small();
+    a.send({ t: 'start' });
+    s.run(6000);
+    let away = 0;
+    s.host.pause(true);
+    s.t += 60_000;
+    s.host.pause(false);
+    if (s.host.players.get(b.state.slot)!.away) away++;
+    s.run(3000, () => { if (s.host.players.get(b.state.slot)!.away) away++; });
+    expect(away).toBe(0);
+  });
+  it('a sleeping phone that lost its place learns why when it wakes', () => {
+    for (const how of ['match ended', 'took your place', 'for a while'] as const) {
+      const { s, w, a, b } = small();
+      if (how === 'took your place') a.send({ t: 'set', settings: { maxPlayers: 2 } });
+      s.run(100);
+      if (how !== 'for a while') a.send({ t: 'start' });
+      s.run(6000);
+      // Asleep: it neither sends nor reads, but the link is still there.
+      const { onsure, onfast } = b.mine, missed: string[] = [];
+      Object.assign(b.mine, { onsure: (t: string) => { missed.push(t); }, onfast() {} });
+      s.clients = [a];
+      s.run(how === 'for a while' ? 40_000 : 8000);
+      if (how === 'match ended') a.send({ t: 'stop' });
+      if (how === 'took your place') s.join('Cyril', w);
+      s.run(500);
+      expect([...s.host.players.values()].some((p) => p.pid === 'p-Biju')).toBe(false);
+      Object.assign(b.mine, { onsure, onfast });
+      missed.forEach((t) => b.mine.onsure(t));
+      expect(b.state.status).toBe('closed');
+      expect(b.state.why).toContain(how);
+      s.run(61_000);
+      expect(a.state.status).toBe('in');
+    }
+  });
   it('nobody can take over a seat with an id they saw in the room', () => {
     const { s, w, a, b } = small();
     for (const victim of ['p-Asha', 'p-Biju']) {

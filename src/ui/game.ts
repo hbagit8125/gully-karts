@@ -17,7 +17,7 @@ export interface Hud {
   teams: [number, number];
   ping: number; count: number; respawn: number; crownBy: number; fps: number;
 }
-const EMPTY: Hud = { hp: 100, alive: true, weapon: null, ammo: 0, timeLeft: 0, live: false, rank: 1, rows: [], teams: [0, 0], ping: -1, count: 0, respawn: 0, crownBy: -1, fps: 60 };
+const EMPTY: Hud = { hp: 100, alive: true, weapon: null, ammo: 0, timeLeft: 0, live: false, rank: 1, rows: [], teams: [0, 0], ping: -1, count: 0, respawn: 0, crownBy: -2, fps: 60 };
 
 type Listener = () => void;
 

@@ -65,6 +65,8 @@ export class HostSession {
   private now: () => number;
   private rand: () => number;
   private closed = false;
+  /** Links of people who lost their place. They stay open a while, so a sleeping phone still gets the reason. */
+  private leaving: { link: Link; at: number }[] = [];
 
   constructor(private opts: HostOptions) {
     this.now = opts.now ?? (() => performance.now());
@@ -112,7 +114,7 @@ export class HostSession {
     if (p?.local) { say({ t: 'no', why: 'This phone is already hosting the room in another tab.' }); return null; }
     if (p) {
       // Same phone coming back: hand over the seat, whatever state the old link was in.
-      const old = p.link;
+      if (p.link && p.link !== link) this.farewell(p, 'The game is open in another tab on this phone.');
       p.link = link;
       p.heardAt = this.now();
       p.away = false;
@@ -120,12 +122,11 @@ export class HostSession {
       p.queue = [];
       p.seq = 0;
       Object.assign(p, profile);
-      if (old && old !== link) old.close();
     } else {
       // A full room gives the seat of whoever has been gone longest to someone who is here.
       if (this.people().length >= this.settings.maxPlayers) {
         const gone = this.people().filter((o) => o.away).sort((x, y) => x.leftAt - y.leftAt)[0];
-        if (gone) { const l = gone.link; this.drop(gone.slot); l?.close(); }
+        if (gone) this.release(gone, 'The room was full, so someone else took your place while this phone was away.');
       }
       if (this.people().length >= this.settings.maxPlayers) { say({ t: 'no', why: `The room is full (${this.settings.maxPlayers} players).` }); return null; }
       const bot = [...this.players.values()].find((o) => o.bot);
@@ -192,6 +193,17 @@ export class HostSession {
     this.shareRoom();
   }
 
+  /** Tells a phone why it is out. It closes the link itself once it has read this. */
+  private farewell(p: Player, why: string) {
+    if (p.link) { this.tell(p, { t: 'bye', why }); this.leaving.push({ link: p.link, at: this.now() + 60_000 }); }
+    p.link = null;
+  }
+
+  private release(p: Player, why: string) {
+    this.farewell(p, why);
+    this.drop(p.slot);
+  }
+
   private drop(slot: number) {
     const p = this.players.get(slot);
     if (p && (p.face || p.hornClip)) this.share({ t: 'media', slot, face: '', horn: '' });
@@ -242,7 +254,7 @@ export class HostSession {
     else if (m.t === 'stop' && this.phase !== 'lobby') this.toLobby();
     else if (m.t === 'kick') {
       const p = this.players.get(m.slot);
-      if (p && !p.admin && !p.bot) { this.tell(p, { t: 'bye', why: 'The host removed you from the room.' }); const l = p.link; this.gone(p, true); l?.close(); }
+      if (p && !p.admin && !p.bot) { this.release(p, 'The host removed you from the room.'); this.shareRoom(); }
     }
   }
 
@@ -323,14 +335,14 @@ export class HostSession {
   private toLobby() {
     this.phase = 'lobby';
     this.match = null;
-    for (const p of [...this.players.values()]) if (p.bot || p.away) { const l = p.link; this.drop(p.slot); l?.close(); }
+    for (const p of [...this.players.values()]) if (p.bot || p.away) this.release(p, 'The match ended while this phone was away. Join again to carry on.');
     this.shareRoom();
   }
 
   pause(on: boolean) {
     if (this.paused === on || this.closed) return;
     this.paused = on;
-    this.lastNow = this.now();
+    this.sinceLast();
     this.shareRoom();
   }
 
@@ -340,21 +352,26 @@ export class HostSession {
     this.closed = true;
   }
 
-  /** Call often. Runs as many 60ths of a second as have passed. */
-  update() {
-    const now = this.now();
-    const slept = now - this.lastNow, gap = Math.min(0.25, slept / 1000);
-    // If this page was the one asleep, the others' silence doesn't count against them.
+  /** Milliseconds since this was last asked. If this page was asleep, the others' silence doesn't count against them. */
+  private sinceLast() {
+    const now = this.now(), slept = now - this.lastNow;
     if (slept > 1000) for (const p of this.players.values()) p.heardAt += slept;
     this.lastNow = now;
+    return slept;
+  }
+
+  /** Call often. Runs as many 60ths of a second as have passed. */
+  update() {
+    const now = this.now(), gap = Math.min(0.25, this.sinceLast() / 1000);
     if (this.closed) return;
     if (now - this.lastPing > 1000) {
       this.lastPing = now;
+      this.leaving = this.leaving.filter((l) => { if (now < l.at) return true; l.link.close(); return false; });
       for (const p of this.players.values()) {
         p.link?.fast(encodePing(MSG.PING, now));
         if (p.link && !p.local && !p.away && now - p.heardAt > SILENT_MS) { p.away = true; p.leftAt = now; p.driver = new Bot(p.slot, 0.5, this.rand); }
       }
-      for (const p of [...this.players.values()]) if (p.away && this.phase === 'lobby' && now - p.leftAt > REJOIN_MS && !p.bot) { const l = p.link; this.drop(p.slot); l?.close(); }
+      for (const p of [...this.players.values()]) if (p.away && this.phase === 'lobby' && now - p.leftAt > REJOIN_MS && !p.bot) this.release(p, 'This phone was away for a while, so its place was given up. Join again to carry on.');
       this.shareRoom();
     }
     if (this.paused || this.phase === 'lobby') return;
