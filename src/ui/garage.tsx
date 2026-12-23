@@ -5,7 +5,7 @@ import { Face, FaceCropper, Panel, Pick, Swatches } from './parts';
 import { HORNS, sound } from './sound';
 import type { Me } from './store';
 
-export function Garage({ me, onChange, onBack }: { me: Me; onChange: (m: Me) => void; onBack: () => void }) {
+export function Garage({ me, onChange, onBack }: { me: Me; onChange: (m: Me | ((now: Me) => Me)) => void; onBack: () => void }) {
   const [tab, setTab] = useState<'kart' | 'you' | 'lines'>('kart');
   const [file, setFile] = useState<File | null>(null);
   const [rec, setRec] = useState<'idle' | 'asking' | 'on' | 'no'>('idle');
@@ -13,7 +13,7 @@ export function Garage({ me, onChange, onBack }: { me: Me; onChange: (m: Me) => 
   const canRecord = import.meta.env.VITE_PREVIEW !== '1' && !!navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined';
   const record = async () => {
     setRec('asking');
-    try { const clip = await sound.record(() => setRec('on')); onChange({ ...me, hornClip: clip }); setRec('idle'); sound.horn(0, clip); } catch { setRec('no'); }
+    try { const clip = await sound.record(() => setRec('on')); onChange((now) => ({ ...now, hornClip: clip })); setRec('idle'); sound.horn(0, clip); } catch { setRec('no'); }
   };
   return (
     <>

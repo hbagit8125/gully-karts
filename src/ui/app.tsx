@@ -30,7 +30,9 @@ export function App() {
   const [code, setCode] = useState(() => cleanCode(location.hash)), [busy, setBusy] = useState(''), [trouble, setTrouble] = useState<Trouble | null>(null);
   const [practice, setPractice] = useState(false), [lan, setLan] = useState(false), [editing, setEditing] = useState(false), [asking, setAsking] = useState(false);
 
-  const setMe = (m: Me) => { g.me = m; saved.setMe(m); setMeState(m); };
+  const setMe = (to: Me | ((now: Me) => Me)) => { const m = typeof to === 'function' ? to(g.me) : to; g.me = m; saved.setMe(m); setMeState(m); };
+  // A horn recording can finish after leaving the garage; the room still needs it.
+  useEffect(() => { if (g.room && !editing) g.room.client.send({ t: 'media', face: g.me.face, horn: g.me.hornClip }); }, [g, me.hornClip]);
   const setPrefs = (p: typeof prefs) => { saved.setPrefs(p); setPrefsState(p); };
   useEffect(() => { sound.on = prefs.sound; g.controls.auto = prefs.auto; g.stage.quality = prefs.low ? 'low' : 'high'; if (!prefs.sound) sound.drive(null); }, [prefs, g]);
   useEffect(() => { if (location.protocol === 'http:') fetch('/lan.json').then((r) => (r.ok ? r.json() : null)).then((j) => { if (j?.gully) setLan(true); }).catch(() => {}); }, []);

@@ -28,7 +28,10 @@ export class Controls {
         else if (k === 'Escape') this.onKey('menu');
       }
       this.keys.add(k);
-      if (/^(Key[WASD]|Arrow)/.test(k)) this.touch.used = this.tabbing = false;
+      if (/^(Key[WASD]|Arrow)/.test(k)) {
+        this.tabbing = false;
+        if (this.touch.used) Object.assign(this.touch, { steer: 0, brake: false, down: false, fire: false, used: false });
+      }
     });
     addEventListener('keyup', (e) => this.keys.delete(e.code));
     addEventListener('blur', () => this.clear());
@@ -36,7 +39,11 @@ export class Controls {
     // A panel can open under a finger that is already down, for example when the clock runs out while
     // someone is firing. Lifting that finger must not press whatever button is now beneath it.
     let pressed: HTMLElement | null = null;
-    addEventListener('pointerdown', (e) => { this.tabbing = false; if (e.isPrimary) pressed = button(e); }, true);
+    addEventListener('pointerdown', (e) => {
+      this.tabbing = false;
+      if (this.active && e.pointerType === 'touch') this.touch.used = true; // Back to the screen after using keys.
+      if (e.isPrimary) pressed = button(e);
+    }, true);
     addEventListener('click', (e) => { const b = button(e as PointerEvent); if (e.detail > 0 && b?.tagName === 'BUTTON' && b !== pressed) { e.preventDefault(); e.stopPropagation(); } }, true);
     // Browsers only send a click for the first finger down. While a thumb is steering, taps from
     // the other hand would do nothing, so turn those into clicks here.
