@@ -243,6 +243,36 @@ describe('rooms', () => {
     s.run(500);
     expect(a.media.get(again.state.slot)!.face).toBe('');
   });
+  it('drives normally straight after waking from a long silence', () => {
+    const { s, a, b } = small();
+    a.send({ t: 'set', settings: { bots: false } });
+    a.send({ t: 'start' });
+    s.run(5000);
+    const slot = b.state.slot, m = s.host.match!, hear = b.mine.onfast, sure = b.mine.onsure;
+    s.clients = [a];
+    b.mine.onfast = b.mine.onsure = () => {};
+    s.run(30_000);
+    Object.assign(b.mine, { onfast: hear, onsure: sure });
+    s.clients = [a, b];
+    s.run(1000);
+    Object.assign(m.karts.get(slot)!, { x: 38, z: 25, y: 0, yaw: 0, vx: 0, vy: 0, vz: 0, grounded: true, alive: true, hp: 100, shield: 9 });
+    s.drivers[slot] = { input: () => ({ steer: 0, throttle: 1, fire: false }) } as unknown as Bot;
+    let steps = 0;
+    const drive = m.drive.bind(m);
+    m.drive = (n, i) => { if (n === slot) steps++; drive(n, i); };
+    s.run(1000);
+    expect(steps).toBeGreaterThan(50);
+    expect(25 - m.karts.get(slot)!.z).toBeGreaterThan(8);
+  });
+  it('nobody is marked away because the host page was asleep', () => {
+    const { s, a, b } = small();
+    a.send({ t: 'start' });
+    s.run(6000);
+    let away = 0;
+    s.t += 60_000;
+    s.run(3000, () => { if (s.host.players.get(b.state.slot)!.away) away++; });
+    expect(away).toBe(0);
+  });
   it('nobody can take over a seat with an id they saw in the room', () => {
     const { s, w, a, b } = small();
     for (const victim of ['p-Asha', 'p-Biju']) {

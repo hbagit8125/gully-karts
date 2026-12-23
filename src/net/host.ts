@@ -343,7 +343,9 @@ export class HostSession {
   /** Call often. Runs as many 60ths of a second as have passed. */
   update() {
     const now = this.now();
-    const gap = Math.min(0.25, (now - this.lastNow) / 1000);
+    const slept = now - this.lastNow, gap = Math.min(0.25, slept / 1000);
+    // If this page was the one asleep, the others' silence doesn't count against them.
+    if (slept > 1000) for (const p of this.players.values()) p.heardAt += slept;
     this.lastNow = now;
     if (this.closed) return;
     if (now - this.lastPing > 1000) {
