@@ -57,7 +57,7 @@ export const saved = {
 export type Saved = Results & { won?: string[] };
 
 export function winners(r: Results): string[] {
-  if (r.mode !== 'team') return r.rows[0] && !r.rows[0].bot ? [r.rows[0].pid] : [];
+  if (!(r.teams ?? (r.mode as string) === 'team')) return r.rows[0] && !r.rows[0].bot ? [r.rows[0].pid] : [];
   const t = [0, 1].map((k) => r.rows.filter((x) => x.team === k).reduce((s, x) => s + x.score, 0));
   return t[0] === t[1] ? [] : r.rows.filter((x) => !x.bot && x.team === (t[0] > t[1] ? 0 : 1)).map((x) => x.pid);
 }

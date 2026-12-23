@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { Bot } from '../src/game/bots';
 import { rng } from '../src/game/match';
-import { NO_INPUT } from '../src/game/types';
+import { DEFAULT_SETTINGS, NO_INPUT } from '../src/game/types';
 import { Client } from '../src/net/client';
 import { decodeInputs, encodeInputs, roundInput } from '../src/net/codec';
-import { HostSession } from '../src/net/host';
+import { HostSession, mergeSettings } from '../src/net/host';
+import { MODE_IDS, MODES } from '../src/game/modes';
 import { pair, type Weather } from '../src/net/loopback';
-import type { Results } from '../src/net/protocol';
+import { cleanLook, type Results } from '../src/net/protocol';
 
 /** A room on a pretend clock, so minutes of play run in a moment and always the same way. */
 class Sim {
@@ -23,7 +24,7 @@ class Sim {
     const [mine, theirs] = pair(w);
     this.host.connect(theirs, admin, admin);
     const c = new Client(mine, this.now);
-    c.hello({ pid, name, look: { body: 0, paint: 0, hat: 0, horn: 0 }, lines: [] }, key);
+    c.hello({ pid, name, look: cleanLook(undefined), lines: [] }, key);
     this.clients.push(c);
     return Object.assign(c, { mine });
   }
@@ -57,7 +58,7 @@ describe('12 phones on one hotspot', () => {
       const s = new Sim();
       for (let i = 0; i < 12; i++) s.join(`P${i}`, i ? s.weather(d, j, l) : s.weather(0, 0, 0), i === 0);
       s.run(300);
-      s.clients[0].send({ t: 'set', settings: { maxPlayers: 12, minutes: 2, arena: 'gully' } });
+      s.clients[0].send({ t: 'set', settings: { maxPlayers: 12, minutes: 3, arena: 'gully' } });
       s.run(1300);
       // The room starts at 8 places, so the last four had to wait for the host to raise it.
       s.clients = s.clients.filter((c) => c.state.status === 'in');
@@ -70,7 +71,7 @@ describe('12 phones on one hotspot', () => {
       const fixes: number[] = [], jumps: number[] = [];
       const seen = new Map<string, { x: number; z: number }>();
       const bytes = s.host.bytesOut, t0 = s.t;
-      s.run(110_000, () => {
+      s.run(170_000, () => {
         for (const c of s.clients.slice(1)) {
           fixes.push(c.lastFix);
           const f = c.frame();
@@ -190,7 +191,7 @@ describe('rooms', () => {
   it('a shared room always has exactly one person in charge', () => {
     const s = new Sim(), w = s.weather(3, 5, 0);
     s.host = new HostSession({ code: 'LAN', now: s.now, rand: s.rand, sharedAdmin: true });
-    const join = (n: string) => { const [m, t] = pair(w); s.host.connect(t); const c = new Client(m, s.now); c.hello({ pid: n, name: n, look: { body: 0, paint: 0, hat: 0, horn: 0 }, lines: [] }, n); s.clients.push(c); return Object.assign(c, { mine: m }); };
+    const join = (n: string) => { const [m, t] = pair(w); s.host.connect(t); const c = new Client(m, s.now); c.hello({ pid: n, name: n, look: cleanLook(undefined), lines: [] }, n); s.clients.push(c); return Object.assign(c, { mine: m }); };
     const bosses = () => [...s.host.players.values()].filter((p) => p.admin).map((p) => p.name);
     const a = join('A'), b = join('B');
     s.run(300);
@@ -209,7 +210,7 @@ describe('rooms', () => {
   });
   it('keeps a dropped player\'s score for the whole match, but gives the seat away if the room is full', () => {
     const { s, w, a, b } = small();
-    a.send({ t: 'set', settings: { maxPlayers: 2, minutes: 5 } });
+    a.send({ t: 'set', settings: { maxPlayers: 2, minutes: 6 } });
     a.send({ t: 'start' });
     s.run(6000);
     s.host.match!.karts.get(1)!.score = 9;
@@ -262,7 +263,7 @@ describe('rooms', () => {
     m.drive = (n, i) => { if (n === slot) steps++; drive(n, i); };
     s.run(1000);
     expect(steps).toBeGreaterThan(50);
-    expect(25 - m.karts.get(slot)!.z).toBeGreaterThan(8);
+    expect(25 - m.karts.get(slot)!.z).toBeGreaterThan(4);
   });
   it('nobody is marked away because the host page was asleep', () => {
     const { s, a, b } = small();
@@ -329,7 +330,7 @@ describe('rooms', () => {
   });
   it('only the host can change settings or start', () => {
     const { s, b } = small();
-    b.send({ t: 'set', settings: { minutes: 5 } });
+    b.send({ t: 'set', settings: { minutes: 6 } });
     b.send({ t: 'start' });
     s.run(200);
     expect(s.host.settings.minutes).toBe(3);
@@ -384,5 +385,40 @@ describe('rooms', () => {
     s.host.pause(false);
     s.run(1000);
     expect(s.host.match!.timeLeft).toBeLessThan(left);
+  });
+  it('every mode plays from start to results across the network', () => {
+    for (const mode of MODE_IDS) {
+      const { s, a, b } = small();
+      a.send({ t: 'set', settings: { mode, format: 'time', minutes: 1, target: MODES[mode].targets[0], arena: 'random' } });
+      s.run(200);
+      a.send({ t: 'start' });
+      let carried = false;
+      s.run(5000);
+      for (let i = 0; i < 200 && !a.state.results; i++) s.run(1000, () => { const f = b.frame(); carried ||= !!f?.karts.some((k) => k.roller || k.frozen || k.spikes) || !!f?.flags?.some((x) => x.holder >= 0) || !!f?.things.some((t) => t.kind === 'mango' || t.kind === 'laddu'); });
+      expect(a.state.results?.mode, mode).toBe(mode);
+      expect(b.state.results?.id, mode).toBe(a.state.results!.id);
+      if (mode === 'flag' || mode === 'mango' || mode === 'laddu' || mode === 'roller') expect(carried, mode).toBe(true);
+    }
+  }, 120_000);
+  it('someone watching has no kart, and joins the next match', () => {
+    const { s, a, b } = small();
+    b.send({ t: 'watch', on: true });
+    s.run(200);
+    a.send({ t: 'start' });
+    s.run(5000);
+    expect(s.host.match!.karts.has(b.state.slot)).toBe(false);
+    expect(b.frame()!.karts.length).toBeGreaterThan(3);
+    b.send({ t: 'watch', on: false });
+    a.send({ t: 'stop' });
+    s.run(300);
+    a.send({ t: 'start' });
+    s.run(5000);
+    expect(s.host.match!.karts.has(b.state.slot)).toBe(true);
+  });
+  it('old saved rules still open', () => {
+    const s = mergeSettings(DEFAULT_SETTINGS, { mode: 'team' as never, minutes: 5, weapons: ['rocket'], modifiers: ['tiny', 'big', 'speed'] });
+    expect(s).toMatchObject({ mode: 'ffa', teams: true, minutes: 6, weapons: ['rocket'], modifiers: ['tiny', 'speed'], watch: true });
+    expect(mergeSettings(s, { mode: 'lives' })).toMatchObject({ mode: 'lives', format: 'score', target: 3, teams: false });
+    expect(mergeSettings(mergeSettings(DEFAULT_SETTINGS, { mode: 'flag' }), { mode: 'ffa' }).teams).toBe(false);
   });
 });

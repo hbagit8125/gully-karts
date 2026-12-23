@@ -11,7 +11,7 @@ import { DT, NOBODY, type ArenaId, type Crate, type Flag, type GameEvent, type H
 /** Shots in each pickup. The star and the spiky ring count seconds instead. */
 export const AMMO: Record<WeaponId, number> = { rocket: 3, rapid: 24, coconut: 4, mine: 3, fake: 2, star: 6, gun: 60, gundu: 1, jack: 2, spikes: 6, gola: 3, crow: 1 };
 /** How often each weapon comes out of a crate. */
-const LUCK: Record<WeaponId, number> = { rocket: 18, rapid: 15, coconut: 13, mine: 11, fake: 8, star: 5, gun: 12, gundu: 6, jack: 10, spikes: 8, gola: 10, crow: 8 };
+const LUCK: Record<WeaponId, number> = { rocket: 18, rapid: 15, coconut: 13, mine: 9, fake: 7, star: 5, gun: 12, gundu: 6, jack: 10, spikes: 8, gola: 10, crow: 8 };
 const COOLDOWN: Record<WeaponId, number> = { rocket: 0.4, rapid: 0.1, coconut: 0.45, mine: 0.3, fake: 0.3, star: 0, gun: 0.085, gundu: 0.5, jack: 0.35, spikes: 0, gola: 0.45, crow: 0.5 };
 const HOLD_TO_FIRE = new Set<WeaponId>(['rapid', 'gun']);
 

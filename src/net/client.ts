@@ -3,8 +3,8 @@
  * plays everyone else back slightly in the past so late messages don't show.
  */
 import { ARENAS, type Arena } from '../game/arena';
-import { handlingFor, stepKart, type Handling } from '../game/kart';
-import { DT, type ArenaId, type GameEvent, type Input, type KartBody, type Phase, type Settings, type WeaponId } from '../game/types';
+import { handlingFor, stepKart, usualPace, type Handling } from '../game/kart';
+import { DT, type ArenaId, type GameEvent, type Input, type KartBody, type Pace, type Phase, type Settings, type WeaponId } from '../game/types';
 import { decodePing, decodeSnapshot, encodeInputs, encodePing, INPUT_HISTORY, MSG, roundInput, type SnapKart, type Snapshot, type SnapThing } from './codec';
 import { VERSION, type FromHost, type Link, type Profile, type ResultRow, type Results, type RoomPlayer, type ToHost } from './protocol';
 
@@ -18,6 +18,7 @@ export interface Frame {
   things: SnapThing[];
   crates: boolean[];
   crown: Snapshot['crown'];
+  flags: Snapshot['flags'];
   timeLeft: number;
   live: boolean;
 }
@@ -153,7 +154,7 @@ export class Client {
     if (!s.own || !me?.alive || !this.arena) { this.body = null; return; }
     const before = this.body;
     const b: KartBody = { ...s.own };
-    if (s.live) for (const p of this.pending) stepKart(b, p.input, this.arena, this.handling, me.star, DT);
+    if (s.live) for (const p of this.pending) stepKart(b, p.input, this.arena, this.handling, s.pace, DT);
     if (before) {
       const dx = before.x - b.x, dy = before.y - b.y, dz = before.z - b.z, d = Math.hypot(dx, dy, dz);
       this.lastFix = d;
@@ -178,7 +179,7 @@ export class Client {
     const playing = this.state.phase === 'playing' || this.state.phase === 'countdown';
     if (!playing || this.state.paused) { this.acc = 0; return; }
     const latest = this.snaps[this.snaps.length - 1];
-    const star = latest?.karts.find((k) => k.slot === this.state.slot)?.star ?? false;
+    const pace: Pace = latest?.pace ?? usualPace(this.handling);
     this.acc += gap;
     let sent = false;
     while (this.acc >= DT) {
@@ -189,7 +190,7 @@ export class Client {
       this.recent.push(input);
       if (this.recent.length > INPUT_HISTORY) this.recent.shift();
       if (this.pending.length > 90) this.pending.shift();
-      if (this.body && this.arena && latest?.live) stepKart(this.body, input, this.arena, this.handling, star, DT);
+      if (this.body && this.arena && latest?.live) stepKart(this.body, input, this.arena, this.handling, pace, DT);
       if (this.seq % 2 === 0) { this.link.fast(encodeInputs(this.seq, this.recent)); sent = true; }
     }
     if (sent) { const e = Math.exp(-gap * 12); this.err.x *= e; this.err.y *= e; this.err.z *= e; this.err.yaw *= e; }
@@ -231,7 +232,7 @@ export class Client {
       const o = b.things.find((p) => p.id === k.id);
       return o ? { ...k, x: mix(k.x, o.x), y: mix(k.y, o.y), z: mix(k.z, o.z) } : k;
     });
-    return { karts, things, crates: newest.crates, crown: b.crown ? { ...b.crown } : null, timeLeft: newest.timeLeft, live: newest.live };
+    return { karts, things, crates: newest.crates, crown: b.crown ? { ...b.crown } : null, flags: b.flags, timeLeft: newest.timeLeft, live: newest.live };
   }
 
   get weapon(): { id: WeaponId | null; ammo: number } {

@@ -1,14 +1,24 @@
 /** Messages on the sure channel. They always arrive, in order, as JSON. */
 import type { ArenaId, GameEvent, Phase, Settings } from '../game/types';
 
-export const VERSION = 2;
+export const VERSION = 3;
 
 export interface Look {
   body: number;
   paint: number;
   hat: number;
   horn: number;
+  /** Who is driving: a person, or one of the animals. */
+  who: number;
+  wheel: number;
+  /** What sticks up at the back. */
+  top: number;
+  /** What bursts out when this player smashes someone or wins. */
+  cheer: number;
 }
+/** How many choices there are for each part of a look. */
+export const LOOKS: Record<keyof Look, number> = { body: 3, paint: 16, hat: 10, horn: 6, who: 8, wheel: 6, top: 7, cheer: 6 };
+export const cleanLook = (l: Partial<Look> | undefined): Look => Object.fromEntries((Object.keys(LOOKS) as (keyof Look)[]).map((k) => [k, int(l?.[k], LOOKS[k] - 1)])) as unknown as Look;
 
 export interface Profile {
   /** Random id made on the phone, so rivalry stats survive a name change. Everyone in the room can see it. */
@@ -25,6 +35,8 @@ export interface RoomPlayer extends Profile {
   bot: boolean;
   admin: boolean;
   away: boolean;
+  /** Sitting out to watch. */
+  watching: boolean;
   ping: number;
   /** Tournament points so far. */
   points: number;
@@ -40,12 +52,16 @@ export interface ResultRow {
   smashes: number;
   deaths: number;
   points: number;
+  /** Longest run of smashes without being smashed, and how many were revenge. */
+  streak: number;
+  revenge: number;
 }
 
 export interface Results {
   id: string;
   at: number;
   mode: Settings['mode'];
+  teams: boolean;
   arena: ArenaId;
   round: number;
   rounds: number;
@@ -61,6 +77,7 @@ export type ToHost =
   | { t: 'chat'; text: string }
   | { t: 'horn' }
   | { t: 'team'; team: 0 | 1 }
+  | { t: 'watch'; on: boolean }
   | { t: 'set'; settings: Partial<Settings> }
   | { t: 'start' }
   | { t: 'next' }
@@ -103,7 +120,7 @@ export function cleanProfile(p: Partial<Profile> | undefined): Profile {
   return {
     pid: clean(p?.pid, 40) || `anon-${Math.random().toString(36).slice(2)}`,
     name: clean(p?.name, LIMITS.name) || 'Driver',
-    look: { body: int(p?.look?.body, 2), paint: int(p?.look?.paint, 9), hat: int(p?.look?.hat, 6), horn: int(p?.look?.horn, 5) },
+    look: cleanLook(p?.look),
     lines: (Array.isArray(p?.lines) ? p.lines : []).slice(0, LIMITS.lines).map((l) => clean(l, LIMITS.line)).filter(Boolean),
   };
 }
