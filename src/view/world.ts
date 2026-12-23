@@ -167,7 +167,7 @@ export function buildWorld(a: Arena, shadows: boolean): World {
     props.box(3.4, 0.05, 4, '#4a2350', [0, 0, 0]);
     for (const z of [1.1, 0, -1.1]) props.box(1.7, 0.05, 0.42, '#ffb81f', [-0.55, 0.03, z], [0, 0.62, 0]).box(1.7, 0.05, 0.42, '#ffb81f', [0.55, 0.03, z], [0, -0.62, 0]);
   });
-  const pm = new THREE.Mesh(props.bake(), new THREE.MeshLambertMaterial({ vertexColors: true }));
+  const pm = new THREE.Mesh(props.bake(), seeThrough(new THREE.MeshLambertMaterial({ vertexColors: true })));
   pm.castShadow = pm.receiveShadow = shadows;
   root.add(pm);
 
@@ -496,6 +496,16 @@ function groundArt(a: Arena): THREE.Object3D {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map: t, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
   m.position.y = y;
   m.receiveShadow = true;
+  return m;
+}
+
+/** Lamp posts, trees and signs thin out into dots when the camera is right beside them, so they never hide the road. */
+function seeThrough(m: THREE.MeshLambertMaterial) {
+  m.onBeforeCompile = (s) => {
+    s.fragmentShader = s.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+      float near = smoothstep(2.5, 6.5, 1. / gl_FragCoord.w);
+      if (near < fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(.06711056, .00583715))))) discard;`);
+  };
   return m;
 }
 

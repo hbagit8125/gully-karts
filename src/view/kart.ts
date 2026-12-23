@@ -231,7 +231,10 @@ function shadowTexture() {
   const c = document.createElement('canvas');
   c.width = 96; c.height = 128;
   const g = c.getContext('2d')!;
-  g.filter = 'blur(9px)';
+  // Brightness is what counts here, so the background must be painted black, not left empty.
+  g.fillStyle = '#000';
+  g.fillRect(0, 0, 96, 128);
+  g.filter = 'blur(7px)';
   g.fillStyle = '#fff';
   g.beginPath(); g.roundRect(24, 20, 48, 88, 14); g.fill();
   g.beginPath(); g.roundRect(17, 26, 62, 20, 8); g.fill();
@@ -321,7 +324,7 @@ export class KartModel {
     const spots: V3[] = look.body === 1 ? [[0, 0.36, -1.02], [-0.72, 0.36, 0.78], [0.72, 0.36, 0.78]] : [[-0.76, 0.36, -0.84], [0.76, 0.36, -0.84], [-0.8, 0.36, 0.84], [0.8, 0.36, 0.84]];
     for (const s of spots) { const w = new THREE.Mesh(wheel, paintMat); w.position.set(...s); w.rotation.order = 'YXZ'; this.wheels.push(w); this.kart.add(w); }
 
-    this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(2.35, 3.3).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#2a1030', alphaMap: shadowTexture(), transparent: true, opacity: 0.45, depthWrite: false }));
+    this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(2.7, 3.7).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#2a1030', alphaMap: shadowTexture(), transparent: true, opacity: 0.45, depthWrite: false }));
     this.shield = new THREE.Mesh(new THREE.IcosahedronGeometry(1.75, 2), new THREE.MeshBasicMaterial({ color: '#9af0e4', transparent: true, opacity: 0.22, depthWrite: false }));
     this.shield.position.y = 0.9;
     this.flame = new THREE.Mesh(new THREE.ConeGeometry(0.28, 1.3, 8).rotateX(Math.PI / 2).translate(0, 0.62, 1.9), new THREE.MeshBasicMaterial({ color: '#ffd05c' }));
@@ -408,7 +411,7 @@ export class KartModel {
     this.shadow.rotation.x = this.pitch * (o.grounded ? 0 : -1);
     const fall = Math.max(0, o.y - o.groundY), wide = o.roller ? 1.7 : 1;
     this.shadow.scale.set(wide * (1 + fall * 0.05), 1, wide * (1 + fall * 0.05));
-    (this.shadow.material as THREE.MeshBasicMaterial).opacity = 0.5 * Math.max(0.25, 1 - fall * 0.12) * (o.ghost ? 1.25 : 1);
+    (this.shadow.material as THREE.MeshBasicMaterial).opacity = 0.62 * Math.max(0.25, 1 - fall * 0.12) * (o.ghost ? 1.25 : 1);
     this.shield.visible = (o.shield || o.star) && !o.ghost;
     if (this.shield.visible) {
       const m = this.shield.material as THREE.MeshBasicMaterial;
