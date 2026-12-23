@@ -364,7 +364,7 @@ export class Match {
     }
   }
 
-  /** Things to collect: mangoes, laddus and the road titan's keys. */
+  /** Things to collect: cells, scrap and the titan's key. */
   private scatter() {
     const mode = this.settings.mode, lying = (kind: ThingKind) => this.things.filter((t) => t.kind === kind).length;
     const drop = (kind: ThingKind) => {

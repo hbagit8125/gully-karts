@@ -6,14 +6,18 @@ import { Controls } from './controls';
 import { sound } from './sound';
 import { DEFAULT_LINES, saved, type Me } from './store';
 import { CHAIN, STREAK } from './words';
+import type { ArenaId } from '../game/types';
+
+/** Damage you just did, floating where it landed. Quick hits on the same kart add up in one number. */
+export interface Pop { id: number; to: number; dmg: number; at: number; x: number; y: number; z: number }
 
 export interface FeedItem { id: number; by: string; to: string; how: How; mine: boolean }
 export interface Note { id: number; slot: number; text: string; at: number }
-export interface Banner { id: number; slot: number; name: string; line: string; /** 'Triple tadka', 'On a roll', 'Revenge' and so on. */ title: string }
+export interface Banner { id: number; slot: number; name: string; line: string; /** 'Triple smash', 'On a roll', 'Revenge' and so on. */ title: string }
 /** A line of news for everyone, such as a flag being taken. */
 export interface News { id: number; text: string }
 /** How you were last smashed. By your own blast, by falling, or by someone. */
-export interface Death { why: 'fall' | 'own' | 'smashed'; slot: number; name: string; line: string }
+export interface Death { why: 'fall' | 'own' | 'smashed'; how: How; slot: number; name: string; line: string }
 export interface Hud {
   hp: number; alive: boolean; weapon: WeaponId | null; ammo: number; timeLeft: number; live: boolean; rank: number;
   /** False while watching, or once out of lives. */
@@ -44,6 +48,12 @@ export class Game {
   banner: Banner | null = null;
   death: Death | null = null;
   news: News | null = null;
+  pops: Pop[] = [];
+  /** Where the last hits on you came from, in degrees clockwise from straight ahead. */
+  hurts: { id: number; turn: number; at: number; big: boolean }[] = [];
+  popLayer: HTMLElement | null = null;
+  /** What the menus show: your kart, an arena from the air, or the winner. */
+  scene: { show: 'kart' } | { show: 'arena'; arena: ArenaId } = { show: 'kart' };
   /** Draws at most this many times a second. */
   maxFps = 60;
   /** The kart to follow while not driving. It starts on whoever leads. */
@@ -89,7 +99,7 @@ export class Game {
 
   enter(room: Room) {
     this.room = room;
-    this.chat = []; this.feed = []; this.banner = null; this.death = null; this.news = null; this.pick = -1; this.hud = EMPTY;
+    this.chat = []; this.fresh(); this.hud = EMPTY;
     const c = room.client;
     c.onState = () => { this.sync(); this.changed(); };
     c.onEvents = (l) => l.forEach((e) => this.event(e));
@@ -117,6 +127,8 @@ export class Game {
     this.changed();
   }
 
+  private fresh() { this.feed = []; this.banner = null; this.death = null; this.news = null; this.pick = -1; this.pops = []; this.hurts = []; }
+
   private sync() {
     const c = this.room?.client;
     if (!c) return;
@@ -125,7 +137,7 @@ export class Game {
       this.lastArena = s.arena; this.lastRound = s.round;
       this.stage.setArena(s.arena);
       this.stage.newRound();
-      this.feed = []; this.banner = null; this.death = null; this.news = null; this.pick = -1; this.lastCount = 0; this.extra = false;
+      this.fresh(); this.lastCount = 0; this.extra = false;
       void this.awake(true);
     }
     if (s.phase === 'lobby' && this.lastArena) { this.lastArena = null; void this.awake(false); }
@@ -166,15 +178,16 @@ export class Game {
       const mine = s.players.find((p) => p.slot === s.slot)?.team === e.team, whose = mine ? 'your' : 'their';
       this.tell(e.what === 'taken' ? `${name(e.slot)} took ${whose} flag` : e.what === 'scored' ? `${name(e.slot)} brought ${whose} flag home and scored` : e.what === 'dropped' ? `${mine ? 'Your' : 'Their'} flag was dropped` : `${mine ? 'Your' : 'Their'} flag is back home`);
       this.changed();
-    } else if (e.t === 'grab' && e.kind === 'key') { this.tell(e.slot === s.slot ? 'You are the road titan. Flatten them' : `${name(e.slot)} is the road titan. Run`); this.changed(); }
+    } else if (e.t === 'grab' && e.kind === 'key') { this.tell(e.slot === s.slot ? 'You are the titan. Flatten them' : `${name(e.slot)} is the titan. Run`); this.changed(); }
     if (e.t === 'extra') { this.extra = true; sound.play('go'); this.tell('Level. The next point wins'); this.changed(); }
+    if (e.t === 'hit') { this.hit(e, f, s.slot); return; }
     if (e.t !== 'smash') return;
     const by = s.players.find((p) => p.slot === e.by), to = s.players.find((p) => p.slot === e.to);
     if (!to) return;
     this.feed = [...this.feed, { id: this.ids++, by: by?.name ?? '', to: to.name, how: e.how, mine: e.by === s.slot || e.to === s.slot }].slice(-4);
     const lines = by?.lines.length ? by.lines : DEFAULT_LINES;
     const line = by ? lines[e.line % lines.length].replaceAll('{name}', () => to.name) : '';
-    if (e.to === s.slot) { this.deadAt = performance.now(); this.banner = null; this.death = { why: by ? 'smashed' : e.how === 'fall' ? 'fall' : 'own', slot: e.by, name: by?.name ?? '', line }; navigator.vibrate?.(180); }
+    if (e.to === s.slot) { this.deadAt = performance.now(); this.banner = null; this.hurts = []; this.death = { why: by ? 'smashed' : e.how === 'fall' ? 'fall' : 'own', how: e.how, slot: e.by, name: by?.name ?? '', line }; navigator.vibrate?.(180); }
     else if (e.by === s.slot) {
       const id = this.ids++, title = e.chain > 1 ? CHAIN[Math.min(e.chain, CHAIN.length - 1)] : STREAK[e.streak] ?? (e.revenge ? 'Revenge' : '');
       this.banner = { id, slot: e.to, name: to.name, line, title };
@@ -183,6 +196,23 @@ export class Game {
       navigator.vibrate?.(40);
     } else if (by && STREAK[e.streak] && e.streak >= 5) this.tell(`${by.name}: ${STREAK[e.streak]}, ${e.streak} in a row`);
     this.changed();
+  }
+
+  /** Numbers for damage you do, and an arc towards whoever hits you. */
+  private hit(e: Extract<GameEvent, { t: 'hit' }>, f: ReturnType<Room['client']['frame']>, me: number) {
+    const now = performance.now(), k = f?.karts.find((x) => x.slot === e.to), my = f?.karts.find((x) => x.slot === me);
+    if (e.by === me && e.to !== me && k) {
+      const last = this.pops.find((p) => p.to === e.to && now - p.at < 550), at = { x: k.x, y: k.y + 1.7, z: k.z, at: now };
+      this.pops = last ? this.pops.map((p) => (p === last ? { ...p, ...at, dmg: p.dmg + e.dmg } : p)) : [...this.pops, { id: this.ids++, to: e.to, dmg: e.dmg, ...at }].slice(-8);
+      this.changed();
+    } else if (e.to === me && my && Math.hypot(e.dx, e.dz) > 0.01) {
+      // The hit was travelling along dx, dz, so it came from the other way.
+      const s = Math.sin(my.yaw), c = Math.cos(my.yaw), ahead = e.dx * s + e.dz * c, right = -e.dx * c + e.dz * s;
+      const turn = (Math.atan2(right, ahead) * 180) / Math.PI, same = this.hurts.find((h) => now - h.at < 260 && Math.abs(((h.turn - turn + 540) % 360) - 180) < 40);
+      if (same) { same.at = now; same.turn = turn; } else this.hurts = [...this.hurts.filter((h) => now - h.at < 700), { id: this.ids++, turn, at: now, big: e.dmg >= 25 }].slice(-3);
+      if (e.dmg >= 25) navigator.vibrate?.(60);
+      this.changed();
+    }
   }
 
   private loop = (now: number) => {
@@ -199,6 +229,13 @@ export class Game {
       this.room!.host?.update();
       c.update(this.controls.read);
       const f = c.state.phase !== 'lobby' && c.state.arena ? c.frame() : null;
+      const done = c.state.podium?.[0] ?? c.state.results?.rows[0], won = done && c.state.players.find((p) => p.slot === done.slot);
+      if (won) {
+        // The winner's kart, close up beside the table.
+        sound.drive(null);
+        this.stage.showcase(won.look, c.media.get(won.slot)?.face ?? '', dt, this.frame.side, this.frame.lift, this.frame.close, true);
+        return;
+      }
       if (f) {
         const me = f.karts.find((k) => k.slot === c.state.slot);
         this.stage.setArena(c.state.arena!);
@@ -221,7 +258,8 @@ export class Game {
       sound.drive(null);
       if (c.state.phase === 'countdown' || c.state.phase === 'playing') return;
     }
-    this.stage.showcase(this.me.look, this.me.face, dt, this.frame.side, this.frame.lift, this.frame.close);
+    if (this.scene.show === 'arena') this.stage.flyover(this.scene.arena, dt, this.frame.side, this.frame.lift);
+    else this.stage.showcase(this.me.look, this.me.face, dt, this.frame.side, this.frame.lift, this.frame.close);
   };
 
   /** How far a throw is pulled back, from 0 to 1. */
@@ -253,6 +291,12 @@ export class Game {
   }
 
   private placeBubbles() {
+    const now = performance.now();
+    for (const b of (this.popLayer?.children ?? []) as HTMLCollectionOf<HTMLElement>) {
+      const q = this.pops.find((x) => x.id === Number(b.dataset.id)), age = q ? (now - q.at) / 1000 : 9, p = q && age < 0.9 ? this.stage.projectPoint(q.x, q.y + Math.min(1.5, age * 3.4), q.z) : null;
+      b.style.visibility = p ? 'visible' : 'hidden';
+      if (p) { b.style.opacity = String(Math.min(1, (0.9 - age) * 4)); b.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, -50%) scale(${1 + Math.max(0, 0.12 - age) * 4})`; }
+    }
     if (!this.bubbles) return;
     for (const b of this.bubbles.children as HTMLCollectionOf<HTMLElement>) {
       const p = this.stage.project(Number(b.dataset.slot));

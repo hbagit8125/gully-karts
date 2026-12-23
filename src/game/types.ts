@@ -139,7 +139,7 @@ export interface Settings {
   /** Play until the clock runs out, or until someone reaches the target. Some modes only have one of these. */
   format: 'time' | 'score';
   minutes: number;
-  /** Smashes, mangoes, flags, seconds, lives or weapons, depending on the mode. */
+  /** Smashes, cells, flags, seconds, lives or weapons, depending on the mode. */
   target: number;
   teams: boolean;
   maxPlayers: number;

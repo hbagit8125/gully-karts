@@ -155,7 +155,7 @@ export async function hostRoom(me: Self, online: boolean): Promise<Room> {
 /** Finds a room by its code and connects straight to the phone hosting it. */
 export async function joinRoom(code: string, me: Self, step: (s: 'finding' | 'linking') => void): Promise<Room> {
   step('finding');
-  const s = new Signals(`plaza-guest-${crypto.randomUUID()}`, false);
+  const s = new Signals(`gully-guest-${crypto.randomUUID()}`, false);
   await s.open();
   const pc = new RTCPeerConnection(RTC), { link, ready } = rtcLink(pc);
   try {

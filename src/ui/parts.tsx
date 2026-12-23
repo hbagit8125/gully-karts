@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import type { Look } from '../net/protocol';
 import { drawFace, PAINTS } from '../view/kart';
+import type { Stage } from '../view/stage';
 import { Icon, type IconName } from './icons';
 
 const drawn = new Map<number, string>();
@@ -8,11 +10,11 @@ export function Face({ src, slot, size = 40 }: { src?: string; slot: number; siz
   return <img className="face" src={src || drawn.get(slot)} width={size} height={size} alt="" />;
 }
 
-export function IconButton({ icon, label, onClick, on, big }: { icon: IconName; label: string; onClick: () => void; on?: boolean; big?: boolean }) {
-  return <button type="button" className={`icon-btn${big ? ' big' : ''}`} aria-label={label} title={label} aria-pressed={on} onClick={onClick}><Icon n={icon} s={big ? 26 : 22} /></button>;
+export function IconButton({ icon, label, onClick }: { icon: IconName; label: string; onClick: () => void }) {
+  return <button type="button" className="icon-btn" aria-label={label} title={label} onClick={onClick}><Icon n={icon} s={22} /></button>;
 }
 
-/** A row of choices where one is picked. The picked one is solid and ticked, not just tinted. */
+/** A row of choices where one is picked. The picked one is solid with a strip of light, not just tinted. */
 export function Pick<T extends string | number>({ label, note, value, options, onPick, disabled }: { label: string; note?: string; value: T; options: { v: T; name: string }[]; onPick: (v: T) => void; disabled?: boolean }) {
   return (
     <fieldset className="pick" disabled={disabled}>
@@ -22,37 +24,67 @@ export function Pick<T extends string | number>({ label, note, value, options, o
     </fieldset>
   );
 }
-export function Toggles<T extends string>({ label, note, values, options, onChange, disabled }: { label: string; note?: string; values: T[]; options: { v: T; name: string; icon?: IconName }[]; onChange: (v: T[], changed: T) => void; disabled?: boolean }) {
+/** Cards that are each on or off, and say so in words. */
+export function Toggles<T extends string>({ label, values, options, onChange, disabled }: { label: string; values: T[]; options: { v: T; name: string; how: string; icon?: IconName }[]; onChange: (v: T[], changed: T) => void; disabled?: boolean }) {
   return (
     <fieldset className="pick" disabled={disabled}>
       <legend>{label}</legend>
-      <div className="chips">{options.map((o) => {
+      <div className="arms">{options.map((o) => {
         const on = values.includes(o.v);
-        return <button type="button" key={o.v} className="chip tick" aria-pressed={on} onClick={() => onChange(on ? values.filter((x) => x !== o.v) : [...values, o.v], o.v)}>{o.icon && <Icon n={o.icon} s={18} />}{o.name}</button>;
+        return <button type="button" key={o.v} className="arm" aria-pressed={on} onClick={() => onChange(on ? values.filter((x) => x !== o.v) : [...values, o.v], o.v)}>{o.icon && <Icon n={o.icon} s={30} />}<span><b>{o.name}</b><small>{o.how}</small></span><em>{on ? 'On' : 'Off'}</em></button>;
       })}</div>
-      {note && <p className="note">{note}.</p>}
     </fieldset>
   );
 }
 
-export function Panel({ title, onBack, children, foot, wide }: { title: string; onBack?: () => void; children: React.ReactNode; foot?: React.ReactNode; wide?: boolean }) {
+export function Panel({ title, kind = '', onBack, aside, tabs, children, foot }: { title: string; /** Extra classes that set the width and place. */ kind?: string; onBack?: () => void; /** Sits at the right of the title. */ aside?: React.ReactNode; tabs?: React.ReactNode; children: React.ReactNode; foot?: React.ReactNode }) {
   return (
-    <section className={`panel${wide ? ' wide' : ''}`} aria-label={title}>
+    <section className={`panel ${kind}`} aria-label={title}>
       <header className="panel-head">
         {onBack && <IconButton icon="back" label="Back" onClick={onBack} />}
         <h1>{title}</h1>
+        {aside && <div className="aside">{aside}</div>}
       </header>
+      {tabs}
       <div className="panel-body">{children}</div>
       {foot && <footer className="panel-foot">{foot}</footer>}
     </section>
   );
 }
+export function Tabs<T extends string>({ value, options, onPick }: { value: T; options: readonly (readonly [T, string])[]; onPick: (v: T) => void }) {
+  return <div className="tabs" role="tablist">{options.map(([k, n]) => <button type="button" role="tab" key={k} aria-selected={value === k} onClick={() => onPick(k)}>{n}</button>)}</div>;
+}
 
+type Part = 'kart' | 'head' | 'wheel' | 'top';
+const pictures = new Map<string, string>(), waiting: (() => void)[] = [];
+/** Draws one small picture a frame, so a full page of them never holds up the kart. */
+function next() { waiting.shift()?.(); if (waiting.length) requestAnimationFrame(next); }
+function Picture({ stage, look, part }: { stage: Stage; look: Partial<Look>; part: Part }) {
+  const key = part + JSON.stringify(look), [src, setSrc] = useState(pictures.get(key));
+  useEffect(() => {
+    const have = pictures.get(key);
+    if (have) { setSrc(have); return; }
+    let live = true;
+    waiting.push(() => { if (!live) return; const u = pictures.get(key) ?? stage.thumb(look, part); pictures.set(key, u); setSrc(u); });
+    if (waiting.length === 1) requestAnimationFrame(next);
+    return () => { live = false; };
+  }, [key]);
+  return src ? <img src={src} width={176} height={132} alt="" /> : <span className="blank" />;
+}
+/** Choices shown as pictures of the real thing. */
+export function Tiles({ label, stage, part, names, value, wear, onPick }: { label: string; stage: Stage; part: Part; names: string[]; value: number; /** The kart to picture for each choice. */ wear: (i: number) => Partial<Look>; onPick: (i: number) => void }) {
+  return (
+    <fieldset className="pick">
+      <legend>{label}</legend>
+      <div className="tiles">{names.map((n, i) => <button type="button" key={n} className="tile" aria-pressed={i === value} onClick={() => onPick(i)}><Picture stage={stage} look={wear(i)} part={part} />{n}</button>)}</div>
+    </fieldset>
+  );
+}
 export function Swatches({ value, onPick }: { value: number; onPick: (i: number) => void }) {
   return (
     <fieldset className="pick">
       <legend>Paint: {PAINTS[value].name}</legend>
-      <div className="chips">{PAINTS.map((p, i) => <button type="button" key={p.name} className="swatch" style={{ background: `linear-gradient(135deg, ${p.hex} 62%, ${p.trim} 62%)` }} aria-label={p.name} title={p.name} aria-pressed={i === value} onClick={() => onPick(i)} />)}</div>
+      <div className="swatches">{PAINTS.map((p, i) => <button type="button" key={p.name} className="swatch" style={{ background: `linear-gradient(135deg, ${p.hex} 62%, ${p.trim} 62%)` }} aria-label={p.name} title={p.name} aria-pressed={i === value} onClick={() => onPick(i)} />)}</div>
     </fieldset>
   );
 }

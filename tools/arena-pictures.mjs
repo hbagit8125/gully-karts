@@ -5,12 +5,12 @@ import { writeFileSync } from 'node:fs';
 
 /** Where the camera stands and what it looks at: x, y, z, then x, y, z. */
 const VIEWS = {
-  gully: [-46, 27, 60, 4, 0, 0],
-  terrace: [-52, 34, 62, 4, 2, 0],
-  harbour: [-54, 28, 66, 6, 0, -2],
-  maidan: [-34, 24, 52, 4, 1, -6],
-  tea: [-56, 32, 60, 4, 2, 0],
-  backwater: [-48, 28, 66, 4, 0, 2],
+  plaza: [-46, 27, 60, 4, 0, 0],
+  deck: [-52, 34, 62, 4, 2, 0],
+  port: [-54, 28, 66, 6, 0, -2],
+  bowl: [-34, 24, 52, 4, 1, -6],
+  canyon: [-56, 32, 60, 4, 2, 0],
+  hydro: [-48, 28, 66, 4, 0, 2],
 };
 const only = process.argv.slice(2);
 const b = await chromium.launch({ executablePath: process.env.CHROME ?? '/usr/bin/google-chrome', args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });

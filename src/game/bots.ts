@@ -139,4 +139,4 @@ export function turnTo(k: { x: number; z: number; yaw: number }, p: { x: number;
   return e;
 }
 
-export const BOT_NAMES = ['Kuttan', 'Ammini', 'Chakku', 'Pinky', 'Sasi', 'Molu', 'Jango', 'Thanku', 'Bablu', 'Chinnu', 'Rocky', 'Minnal'];
+export const BOT_NAMES = ['Nova', 'Volt', 'Pixel', 'Turbo', 'Echo', 'Orbit', 'Blitz', 'Atlas', 'Comet', 'Rivet', 'Zed', 'Koda'];

@@ -477,9 +477,9 @@ export class Stage {
     const speed = Math.hypot(k.vx, k.vz), wide = this.camera.aspect > 1.2, far = { near: 0.78, normal: 1, wide: 1.32 }[this.view] * (k.titan ? 1.35 : Math.max(1, this.size0));
     const full = ((wide ? 8.5 : 10.8) + speed * 0.05) * far, low = (wide ? 4.8 : 6.2) * far, look = this.camYaw + (this.behind ? Math.PI : 0), sx = Math.sin(look), sz = Math.cos(look);
     if (this.behind !== this.wasBehind) { this.wasBehind = this.behind; this.camReady = false; }
-    // With a wall behind the kart, look over it from higher up. Come closer only if that isn't enough.
+    // With a wall behind the kart, look over it from higher up; under a bridge, drop below it. Come closer only if that isn't enough.
     let up = low, room = 0;
-    for (const lift of [0, 1.5, 3, 4.5]) {
+    for (const lift of [0, 1.5, 3, 4.5, -2.4, -3]) {
       const d = this.clear(k, sx, sz, full, low + lift);
       if (d > room + 0.4) { room = d; up = low + lift; }
       if (d >= full) break;
@@ -504,7 +504,7 @@ export class Stage {
   private render(me: ViewKart | undefined, dt: number) {
     fading.value = 1;
     const r = this.renderer, size = this.size;
-    if (this.renderer.shadowMap.autoUpdate) this.aimSun(me ? w.set(me.x, me.y, me.z) : w.copy(this.camera.position));
+    this.aimSun(me ? w.set(me.x, me.y, me.z) : w.copy(this.camera.position));
     r.setRenderTarget(null);
     r.setViewport(0, 0, size.x, size.y);
     r.render(this.scene, this.camera);
@@ -542,8 +542,11 @@ export class Stage {
   }
 
   /** Keeps the moving shadows centred on the action. It steps by whole dots of the shadow picture, so edges don't crawl. */
-  private aimSun(at: THREE.Vector3) {
-    const dot = (REACH * 2) / this.sun.shadow.mapSize.x, right = new THREE.Vector3(0, 1, 0).cross(SUN).normalize(), up = SUN.clone().cross(right);
+  private aimSun(at: THREE.Vector3, reach = REACH) {
+    if (!this.renderer.shadowMap.autoUpdate) return; // Simple graphics draw one still shadow map for the whole arena.
+    const sc = this.sun.shadow.camera;
+    if (sc.right !== reach) { sc.left = sc.bottom = -reach; sc.right = sc.top = reach; sc.updateProjectionMatrix(); }
+    const dot = (reach * 2) / this.sun.shadow.mapSize.x, right = new THREE.Vector3(0, 1, 0).cross(SUN).normalize(), up = SUN.clone().cross(right);
     const a = Math.round(at.dot(right) / dot) * dot, b = Math.round(at.dot(up) / dot) * dot, c = at.dot(SUN);
     this.sun.target.position.set(0, 0, 0).addScaledVector(right, a).addScaledVector(up, b).addScaledVector(SUN, c);
     this.sun.position.copy(this.sun.target.position).addScaledVector(SUN, 120);
@@ -552,18 +555,46 @@ export class Stage {
   /** Where the kart in the menus stands. */
   stand = { x: 0, y: 2.8, z: 0 };
 
-  /** Menu backdrop: one kart turning slowly in the street, set to one side so text has room. */
-  showcase(look: Look, face: string, dt: number, side: number, lift: number, close = 1) {
+  /** An empty arena seen from a slow drone, behind the menus. */
+  flyover(id: ArenaId, dt: number, side: number, lift: number) {
+    this.setArena(id);
+    this.clearKarts();
+    this.time += dt;
+    const a = this.arena!, size = this.size, t = this.time * 0.07 + 0.6, far = a.half * (size.x > size.y ? 1.06 : 1.7), c = this.camera;
+    this.drawCrates({ karts: [], things: [], crates: a.crates.map(() => true), crown: null, flags: null, timeLeft: 0, live: false }, a, this.time);
+    this.fx.update(dt);
+    this.world?.animate(this.time);
+    fading.value = 0;
+    c.position.set(Math.sin(t) * far, a.half * 0.58, Math.cos(t) * far);
+    c.lookAt(0, 0, 0);
+    c.fov = 48;
+    c.setViewOffset(size.x, size.y, -size.x * side, -size.y * lift, size.x, size.y);
+    this.aimSun(w.set(0, 0, 0), a.half * 1.5);
+    this.renderer.setRenderTarget(null);
+    this.renderer.setViewport(0, 0, size.x, size.y);
+    this.renderer.render(this.scene, c);
+    c.clearViewOffset();
+    this.camReady = false;
+  }
+  /** Puts away everything that belongs to a match. */
+  private clearKarts(keep = -1) {
+    for (const [s, o] of this.karts) if (s !== keep) o.model.root.visible = o.tag.visible = o.bar.visible = o.back.visible = false;
+    for (const o of this.things.values()) o.visible = false;
+    if (this.crown) this.crown.visible = false;
+    this.wrecks.clear();
+    this.beam.visible = this.dots.visible = this.spot.visible = false;
+    for (const p of this.poles ?? []) p.root.visible = false;
+  }
+
+  /** Menu backdrop: one kart turning slowly on the plaza, set to one side so text has room.
+   *  `party` throws the kart's own celebration every few seconds. */
+  showcase(look: Look, face: string, dt: number, side: number, lift: number, close = 1, party = false) {
     this.setArena('plaza');
     this.time += dt;
     this.setDrivers([{ slot: 0, name: 'You', look, team: null, face }]);
     const k = this.kart(0)!;
-    for (const [s, o] of this.karts) if (s !== 0) o.model.root.visible = o.tag.visible = o.bar.visible = o.back.visible = false;
-    for (const o of this.things.values()) o.visible = false;
-    if (this.crown) this.crown.visible = false;
-    this.wrecks.clear();
-    this.beam.visible = false;
-    for (const p of this.poles ?? []) p.root.visible = false;
+    this.clearKarts(0);
+    if (party && this.time > this.nextCheer) { this.nextCheer = this.time + 2.6; this.tryCheer(look.cheer); }
     k.model.root.visible = true;
     k.tag.visible = k.bar.visible = k.back.visible = false;
     k.was = true;
@@ -587,6 +618,7 @@ export class Stage {
     this.camReady = false;
   }
 
+  private nextCheer = 0;
   /** Plays a celebration round the kart in the menu, so it can be tried before picking it. */
   tryCheer(kind: number) { this.fx.cheer(kind, this.stand.x, this.stand.y + 1.6, this.stand.z); }
 
@@ -674,7 +706,7 @@ export class Stage {
     }
     const { scene, cam, rt, out } = this.studio, model = new KartModel(0, cleanLook(look), null, null), r = this.renderer;
     model.pose({ x: 0, y: 0, z: 0, yaw: 0.62, vx: 0, vz: 0, grounded: true, shield: false, overdrive: false, boost: false, blades: false, frozen: false, titan: false, crowned: false, drift: 0, ghost: false, scale: 1, groundY: -1e7, slope: 0, bank: 0 }, 0, 0);
-    const [at, far] = ({ kart: [[0, 0.82, 0], 9.6], head: [[0, 1.8, 0.1], 5.2], wheel: [[-0.9, 0.42, 0.1], 3.1], top: [[0, 1.6, 0.6], 5.4] } as const)[part];
+    const [at, far] = ({ kart: [[0, 0.95, 0], 7.4], head: [[0, 1.8, 0.1], 5.2], wheel: [[-0.9, 0.42, 0.1], 3.1], top: [[0, 1.6, 0.6], 5.4] } as const)[part];
     cam.position.set(at[0] - (part === 'wheel' ? 2.6 : 0.6), at[1] + (part === 'wheel' ? 0.5 : 0.9), at[2] - far * (part === 'wheel' ? 0.5 : 1));
     cam.lookAt(at[0], at[1], at[2]);
     if (part === 'top') { cam.position.set(at[0] - 2.4, at[1] + 1.2, at[2] - 4.6); cam.lookAt(at[0], at[1], at[2]); }

@@ -1,11 +1,11 @@
-/** Throwing the jackfruit. The match uses it to throw, the screen to show where it will land. */
+/** Throwing the sticky bomb. The match uses it to throw, the screen to show where it will land. */
 import { insideSolid, type Arena } from './arena';
 import { DT } from './types';
 
 export const THROW_GRAVITY = 20;
 interface From { x: number; y: number; z: number; vx: number; vz: number; yaw: number }
 
-/** Where a jackfruit starts and how fast it leaves. `pull` is how long fire was held, from 0 to 1. */
+/** Where a sticky bomb starts and how fast it leaves. `pull` is how long fire was held, from 0 to 1. */
 export function launch(k: From, radius: number, pull: number) {
   const fx = -Math.sin(k.yaw), fz = -Math.cos(k.yaw), speed = 7 + pull * 13;
   return {

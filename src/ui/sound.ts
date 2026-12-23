@@ -1,5 +1,5 @@
 /** Every sound is made here with Web Audio, except the horn you record yourself. */
-export const HORNS = ['Beep', 'Bulb horn', 'Lorry tune', 'Cycle bell', 'Temple band', 'Whistle'];
+export const HORNS = ['Beep', 'Air horn', 'Truck tune', 'Bell', 'Fanfare', 'Whistle'];
 const CLIP_RATE = 11025;
 
 class Sound {
@@ -56,22 +56,31 @@ class Sound {
     s.connect(f).connect(g).connect(this.out!);
     s.start(t, Math.random() * 0.5, len + 0.05);
   }
-  play(kind: 'boom' | 'smash' | 'pick' | 'fire' | 'count' | 'go' | 'tap' | 'win' | 'grab' | 'freeze' | 'flag' | 'chain', near = 1, what = '') {
+  play(kind: 'boom' | 'smash' | 'pick' | 'fire' | 'count' | 'go' | 'tap' | 'win' | 'grab' | 'freeze' | 'flag' | 'chain' | 'hit' | 'hurt' | 'bump', near = 1, what = '') {
     if (!this.on || !this.ctx || near < 0.04) return;
     const n = near * near;
-    if (kind === 'boom') { this.hiss(0, 0.7, 0.9 * n, 1800, 60); this.tone('sine', 120, 34, 0, 0.5, 0.8 * n); }
+    if (kind === 'boom') {
+      // A crack, then the body of it. Bigger blasts are lower and longer.
+      const big = what === 'cannon' ? 1.7 : what === 'sticky' ? 1.3 : what === 'grenade' ? 1.1 : 1;
+      this.hiss(0, 0.05, 0.8 * n, 9000, 2500);
+      this.hiss(0.01, 0.65 * big, n, 2200 / big, 50);
+      this.tone('sine', 150 / big, 30, 0, 0.45 * big, 0.95 * n);
+      this.hiss(0.12, 0.9 * big, 0.25 * n, 700, 60);
+    } else if (kind === 'hit') { this.tone('square', 1900, 1300, 0, 0.035, 0.1 * n); this.hiss(0, 0.05, 0.3 * n, 7000, 2500); }
+    else if (kind === 'hurt') { this.hiss(0, 0.13, 0.7 * n, 2600, 250); this.tone('sine', 190, 62, 0, 0.16, 0.7 * n); }
+    else if (kind === 'bump') { this.tone('triangle', 165, 58, 0, 0.17, 0.75 * n); this.hiss(0, 0.11, 0.55 * n, 3200, 350); }
     else if (kind === 'smash') { this.hiss(0, 0.35, 0.6 * n, 5000, 300); [0, 0.07, 0.15].forEach((t, i) => this.tone('square', 420 - i * 90, 160, t, 0.12, 0.14 * n)); }
     else if (kind === 'pick') [660, 880, 1320].forEach((f, i) => this.tone('triangle', f, f, i * 0.06, 0.14, 0.24 * n));
     else if (kind === 'fire') {
-      if (what === 'rocket') { this.hiss(0, 0.5, 0.45 * n, 900, 5200); this.tone('sawtooth', 300, 900, 0, 0.3, 0.08 * n); }
-      else if (what === 'mg') this.hiss(0, 0.06, 0.5 * n, 6000, 1500);
+      if (what === 'rocket') { this.hiss(0, 0.07, 0.6 * n, 5000, 900); this.hiss(0.03, 0.55, 0.45 * n, 900, 4200); this.tone('sine', 170, 70, 0, 0.16, 0.5 * n); }
+      else if (what === 'mg') { this.hiss(0, 0.06, 0.6 * n, 6500, 900); this.tone('sine', 210, 80, 0, 0.05, 0.45 * n); }
       else if (what === 'turret') { this.hiss(0, 0.05, 0.22 * n, 3500, 900); this.tone('triangle', 700, 380, 0, 0.05, 0.12 * n); }
-      else if (what === 'cannon') { this.hiss(0, 1.1, 0.7 * n, 500, 2600); this.tone('sawtooth', 90, 190, 0, 0.9, 0.2 * n); }
+      else if (what === 'cannon') { this.hiss(0, 0.5, 0.95 * n, 2600, 90); this.tone('sine', 120, 32, 0, 0.5, 0.9 * n); }
       else if (what === 'cryo') { this.tone('sine', 900, 1500, 0, 0.14, 0.25 * n); this.hiss(0, 0.2, 0.2 * n, 7000, 4000); }
-      else if (what === 'drone') for (const t of [0, 0.2]) { this.tone('sawtooth', 620, 430, t, 0.15, 0.17 * n); this.hiss(t, 0.14, 0.2 * n, 2600, 900); }
-      else if (what === 'blades') { this.hiss(0, 0.5, 0.35 * n, 800, 3500); [330, 392, 494].forEach((f, i) => this.tone('square', f, f, i * 0.07, 0.1, 0.1 * n)); }
-      else if (what === 'grenade' || what === 'sticky') this.tone('sine', 220, 520, 0, 0.18, 0.4 * n);
-      else if (what === 'overdrive') [523, 659, 784, 1047].forEach((f, i) => this.tone('square', f, f, i * 0.07, 0.12, 0.1 * n));
+      else if (what === 'drone') { this.tone('sawtooth', 180, 420, 0, 0.4, 0.12 * n); this.tone('square', 1100, 1500, 0.32, 0.08, 0.08 * n); }
+      else if (what === 'blades') { this.hiss(0, 0.5, 0.4 * n, 1200, 7000); this.tone('sawtooth', 240, 760, 0, 0.42, 0.1 * n); }
+      else if (what === 'grenade' || what === 'sticky') { this.tone('sine', 260, 90, 0, 0.14, 0.7 * n); this.hiss(0, 0.09, 0.4 * n, 2200, 500); }
+      else if (what === 'overdrive') { this.tone('sawtooth', 110, 880, 0, 0.55, 0.16 * n); this.hiss(0, 0.5, 0.35 * n, 600, 6000); }
       else this.tone('triangle', 300, 120, 0, 0.16, 0.35 * n);
     } else if (kind === 'grab') {
       if (what === 'key') [392, 523, 659, 784].forEach((f, i) => this.tone('square', f, f, i * 0.09, 0.14, 0.12 * n));

@@ -1,4 +1,4 @@
-/** Keyboard, touch and gamepad, all turned into the same three numbers. */
+/** Keyboard, touch and gamepad, all turned into the same four things. */
 import type { Input } from '../game/types';
 
 const NUMBERS = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0', 'Minus', 'Equal'];
@@ -6,7 +6,7 @@ const NUMBERS = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Di
 export class Controls {
   /** Phones: keep going without a thumb on the screen. Off means the kart goes while you steer. */
   auto = false;
-  touch = { steer: 0, brake: false, down: false, fire: false, behind: false, used: matchMedia('(pointer: coarse)').matches };
+  touch = { steer: 0, brake: false, down: false, fire: false, drift: false, behind: false, used: matchMedia('(pointer: coarse)').matches };
   /** Whether a gamepad may drive. */
   pad = true;
   onKey: (k: 'horn' | 'mirror' | 'chat' | 'menu') => void = () => {};
@@ -26,7 +26,7 @@ export class Controls {
       // mouse click a button keeps the focus too, but there Space must still fire.
       if (k === 'Tab') this.tabbing = true;
       if ((k === 'Enter' || k === 'Space') && this.tabbing && (e.target as HTMLElement)?.closest?.('button')) return;
-      if (/^(Arrow|Space)/.test(k)) e.preventDefault();
+      if (/^(Arrow|Space|Shift)/.test(k)) e.preventDefault();
       if (!e.repeat) {
         if (k === 'KeyH') this.onKey('horn');
         else if (k === 'KeyM') this.onKey('mirror');
@@ -37,7 +37,7 @@ export class Controls {
       this.keys.add(k);
       if (/^(Key[WASD]|Arrow)/.test(k)) {
         this.tabbing = false;
-        if (this.touch.used) Object.assign(this.touch, { steer: 0, brake: false, down: false, fire: false, used: false });
+        if (this.touch.used) Object.assign(this.touch, { steer: 0, brake: false, down: false, fire: false, drift: false, used: false });
       }
     });
     addEventListener('keyup', (e) => this.keys.delete(e.code));
@@ -60,7 +60,7 @@ export class Controls {
   }
   clear() {
     this.keys.clear();
-    Object.assign(this.touch, { steer: 0, brake: false, down: false, fire: false, behind: false });
+    Object.assign(this.touch, { steer: 0, brake: false, down: false, fire: false, drift: false, behind: false });
   }
   /** Held to see what is behind: Q, Y on a gamepad, or a finger on the mirror. */
   get behind() { return this.active && (this.keys.has('KeyQ') || this.touch.behind || (this.pad && !!navigator.getGamepads?.().find((p) => p?.connected)?.buttons[3]?.pressed)); }
@@ -71,7 +71,7 @@ export class Controls {
     const k = (...c: string[]) => c.some((x) => this.keys.has(x));
     let steer = (k('KeyD', 'ArrowRight') ? 1 : 0) - (k('KeyA', 'ArrowLeft') ? 1 : 0);
     // Keys are all or nothing, so ease them in a little.
-    this.smooth += (steer - this.smooth) * 0.28;
+    this.smooth += (steer - this.smooth) * 0.45;
     steer = Math.abs(this.smooth) < 0.02 ? 0 : this.smooth;
     let throttle = (k('KeyW', 'ArrowUp') ? 1 : 0) - (k('KeyS', 'ArrowDown') ? 1 : 0), fire = k('Space');
     if (this.touch.used) {
@@ -79,13 +79,16 @@ export class Controls {
       throttle = this.touch.brake ? -1 : this.touch.down || this.auto ? 1 : 0;
     }
     fire ||= this.touch.fire;
+    // E does the same as Shift, for anyone whose computer reacts to Shift being pressed many times.
+    let drift = k('ShiftLeft', 'ShiftRight', 'KeyE') || this.touch.drift;
     const pad = this.pad ? navigator.getGamepads?.().find((p) => p?.connected) : null;
     if (pad) {
       if (Math.abs(pad.axes[0]) > 0.12) steer = pad.axes[0];
       const go = pad.buttons[7]?.value ?? 0, stop = pad.buttons[6]?.value ?? 0;
       if (go > 0.05 || stop > 0.05) throttle = go - stop;
       fire ||= !!pad.buttons[0]?.pressed;
+      drift ||= !!(pad.buttons[1]?.pressed || pad.buttons[5]?.pressed);
     }
-    return { steer, throttle, fire };
+    return { steer, throttle, fire, drift };
   };
 }
