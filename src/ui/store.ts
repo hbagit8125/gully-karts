@@ -1,7 +1,7 @@
 /** What this phone remembers: your driver, your rules and every match you played. Nothing leaves the phone except into a room. */
 import { DEFAULT_SETTINGS, type Settings } from '../game/types';
 import { mergeSettings } from '../net/host';
-import { cleanProfile, okFace, okHorn, type Profile, type Results } from '../net/protocol';
+import { cleanLook, cleanProfile, LOOKS, okFace, okHorn, type Look, type Profile, type Results } from '../net/protocol';
 
 function read<T>(key: string, fallback: T): T {
   try { const v = localStorage.getItem(`gully.${key}`); return v ? (JSON.parse(v) as T) : fallback; } catch { return fallback; }
@@ -18,18 +18,57 @@ const str = (v: unknown) => (typeof v === 'string' ? v : '');
 export const DEFAULT_LINES = ['Served {name} a hot chaya', 'Sent {name} to the puncture shop', '{name} missed the last bus', 'Free coconut for {name}', 'Parked on {name}'];
 export const QUICK = ['Catch me!', 'Behind you!', 'Nice one!', 'Wait for me', 'Machaane!', 'One more round'];
 
-export interface Me extends Profile { key: string; face: string; hornClip: string }
-export interface Prefs { sound: boolean; mirror: boolean; auto: boolean; low: boolean }
+/** `setups` are three saved karts; `look` is always the one in use. */
+export interface Me extends Profile { key: string; face: string; hornClip: string; setups: Look[]; setup: number }
+export interface Prefs {
+  /** 0 to 1. Nothing at all plays at 0. */
+  volume: number;
+  mirror: boolean;
+  auto: boolean;
+  quality: 'auto' | 'high' | 'low';
+  fps: 30 | 60;
+  camera: 'near' | 'normal' | 'wide';
+  tilt: boolean;
+  /** Shows only the top three and you. */
+  small: boolean;
+  /** Hides everything but the driving controls, for recording videos. */
+  clean: boolean;
+  meter: boolean;
+  pad: boolean;
+}
+/** Totals from every match on this phone, with bots or without. */
+export interface Totals { matches: number; wins: number; smashes: number; deaths: number; revenge: number; streak: number; last: string }
+const NO_TOTALS: Totals = { matches: 0, wins: 0, smashes: 0, deaths: 0, revenge: 0, streak: 0, last: '' };
+const xp = (t: Totals) => t.matches * 20 + t.wins * 50 + t.smashes * 5 + t.revenge * 5;
+/** Every level needs a bit more than the one before. */
+export function level(t: Totals) {
+  const x = xp(t), n = Math.floor(Math.sqrt(x / 40)), from = n * n * 40, to = (n + 1) ** 2 * 40;
+  return { level: n + 1, have: x - from, need: to - from };
+}
+export const BADGES: { name: string; how: string; got: (t: Totals) => boolean }[] = [
+  { name: 'First smash', how: 'Smash someone', got: (t) => t.smashes >= 1 },
+  { name: 'Winner', how: 'Win a match', got: (t) => t.wins >= 1 },
+  { name: 'Paid back', how: 'Smash whoever smashed you last', got: (t) => t.revenge >= 1 },
+  { name: 'Unstoppable', how: 'Five smashes in a row', got: (t) => t.streak >= 5 },
+  { name: 'Street legend', how: 'Twelve smashes in a row', got: (t) => t.streak >= 12 },
+  { name: 'Regular', how: 'Play 25 matches', got: (t) => t.matches >= 25 },
+  { name: 'Champion', how: 'Win 10 matches', got: (t) => t.wins >= 10 },
+  { name: 'Smash hundred', how: '100 smashes in all', got: (t) => t.smashes >= 100 },
+];
+export const shuffled = (old: Look): Look => ({ ...(Object.fromEntries(Object.entries(LOOKS).map(([k, n]) => [k, Math.floor(Math.random() * n)])) as unknown as Look), horn: old.horn, who: old.who });
 export interface Rule { name: string; settings: Settings }
 
 const newId = () => (crypto.randomUUID ? crypto.randomUUID() : Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) => n.toString(16).padStart(2, '0')).join(''));
 
 export const saved = {
   me(): Me {
-    const old = object(read<unknown>('me', null)), fresh = { pid: newId(), key: newId(), look: { body: 0, paint: 0, hat: 1, horn: 0 }, lines: [...DEFAULT_LINES] };
+    const old = object(read<unknown>('me', null)), fresh = { pid: newId(), key: newId(), look: cleanLook({ hat: 1 }), lines: [...DEFAULT_LINES] };
     const p = cleanProfile({ ...fresh, ...old, pid: str(old.pid) || fresh.pid, look: object(old.look) as never, lines: Array.isArray(old.lines) ? old.lines : fresh.lines });
+    const now = old.look ? p.look : fresh.look, setup = [0, 1, 2].includes(old.setup as number) ? (old.setup as number) : 0;
+    const kept = list(old.setups).slice(0, 3).map((l) => cleanLook(l)), spare = [now, cleanLook({ body: 1, paint: 12, hat: 5, wheel: 1, top: 4 }), cleanLook({ body: 2, paint: 4, hat: 3, wheel: 2, top: 1, who: 1 })];
+    const setups = [0, 1, 2].map((i) => (i === setup ? now : kept[i] ?? spare[i]));
     const m: Me = {
-      ...p, look: old.look ? p.look : fresh.look, name: str(old.name) ? p.name : '', key: str(old.key) || fresh.key,
+      ...p, look: now, setups, setup, name: str(old.name) ? p.name : '', key: str(old.key) || fresh.key,
       face: okFace(old.face) ? old.face : '', hornClip: okHorn(old.hornClip) ? old.hornClip : '',
     };
     if (old.pid !== m.pid || old.key !== m.key) write('me', m);
@@ -38,7 +77,12 @@ export const saved = {
   setMe: (m: Me) => write('me', m),
   prefs: (): Prefs => {
     const o = object(read<unknown>('prefs', {})), on = (k: string, d: boolean) => (typeof o[k] === 'boolean' ? (o[k] as boolean) : d);
-    return { sound: on('sound', true), mirror: on('mirror', true), auto: on('auto', false), low: on('low', false) };
+    const one = <T,>(k: string, all: readonly T[], d: T) => (all.includes(o[k] as T) ? (o[k] as T) : d);
+    const v = typeof o.volume === 'number' && o.volume >= 0 && o.volume <= 1 ? o.volume : on('sound', true) ? 0.7 : 0;
+    return {
+      volume: v, mirror: on('mirror', true), auto: on('auto', false), quality: one('quality', ['auto', 'high', 'low'] as const, on('low', false) ? 'low' : 'auto'), fps: one('fps', [30, 60] as const, 60),
+      camera: one('camera', ['near', 'normal', 'wide'] as const, 'normal'), tilt: on('tilt', true), small: on('small', false), clean: on('clean', false), meter: on('meter', false), pad: on('pad', true),
+    };
   },
   setPrefs: (p: Prefs) => write('prefs', p),
   rules: (): Rule[] => list(read<unknown>('rules', [])).filter((r) => str(r.name)).map((r) => ({ name: str(r.name), settings: mergeSettings(DEFAULT_SETTINGS, object(r.settings)) })),
@@ -50,7 +94,17 @@ export const saved = {
     if (all.some((m) => m.id === r.id) || r.rows.filter((x) => !x.bot).length < 2 || !r.rows.some((x) => !x.bot && x.pid === pid)) return;
     write('matches', [...all, { ...r, rows: r.rows.filter((x) => !x.bot), won: winners(r) }].slice(-300));
   },
-  clearMatches: () => write('matches', []),
+  clearMatches: () => { write('matches', []); write('totals', NO_TOTALS); },
+  totals: (): Totals => {
+    const o = object(read<unknown>('totals', {})), n = (k: string) => (Number.isFinite(o[k]) && (o[k] as number) >= 0 ? Math.floor(o[k] as number) : 0);
+    return { matches: n('matches'), wins: n('wins'), smashes: n('smashes'), deaths: n('deaths'), revenge: n('revenge'), streak: n('streak'), last: str(o.last) };
+  },
+  /** Adds one finished round to the totals. The same round never counts twice. */
+  addTotals(r: Results, pid: string) {
+    const t = saved.totals(), me = r.rows.find((x) => !x.bot && x.pid === pid);
+    if (!me || t.last === r.id) return;
+    write('totals', { matches: t.matches + 1, wins: t.wins + Number(winners(r).includes(pid)), smashes: t.smashes + me.smashes, deaths: t.deaths + me.deaths, revenge: t.revenge + me.revenge, streak: Math.max(t.streak, me.streak), last: r.id });
+  },
 };
 
 /** A match as kept on the phone: people only, with who won worked out while the bots were still in the list. */
@@ -62,11 +116,14 @@ export function winners(r: Results): string[] {
   return t[0] === t[1] ? [] : r.rows.filter((x) => !x.bot && x.team === (t[0] > t[1] ? 0 : 1)).map((x) => x.pid);
 }
 
+const rule = (name: string, o: Partial<Settings>): Rule => ({ name, settings: mergeSettings(DEFAULT_SETTINGS, o) });
 export const READY_RULES: Rule[] = [
-  { name: 'Classic', settings: DEFAULT_SETTINGS },
-  { name: 'Rockets only', settings: { ...DEFAULT_SETTINGS, weapons: ['rocket'] } },
-  { name: 'Tiny and quick', settings: { ...DEFAULT_SETTINGS, modifiers: ['tiny', 'speed'] } },
-  { name: 'Coconut moon', settings: { ...DEFAULT_SETTINGS, weapons: ['coconut', 'mine', 'star'], modifiers: ['lowgrav'], arena: 'terrace' } },
+  rule('Classic', {}),
+  rule('Rockets only', { weapons: ['rocket'] }),
+  rule('Team flag run', { mode: 'flag', arena: 'tea' }),
+  rule('Tiny and quick', { modifiers: ['tiny', 'speed'] }),
+  rule('One-hit shadows', { modifiers: ['glass', 'ghost'], arena: 'maidan' }),
+  rule('Coconut moon', { weapons: ['coconut', 'jack', 'mine', 'star'], modifiers: ['lowgrav'], arena: 'terrace' }),
 ];
 
 export interface Rival { pid: string; name: string; matches: number; wins: number; smashes: number; deaths: number; points: number }

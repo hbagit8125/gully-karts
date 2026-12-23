@@ -1,21 +1,23 @@
 import { useEffect, useRef, useState } from 'react';
 import { TEAM_NAMES } from '../view/kart';
+import type { WeaponId } from '../game/types';
 import type { Game } from './game';
 import { Icon } from './icons';
 import { ChatBox } from './lobby';
 import type { ResultRow } from '../net/protocol';
-import { Face, IconButton, Panel } from './parts';
+import { Face, IconButton, Panel, Pick } from './parts';
 import { QUICK, type Prefs } from './store';
-import { ARENA, clock, MODE, place, times, WEAPON } from './words';
+import { ARENA, clock, count, MODE, modeName, place, times, WEAPON } from './words';
+import { LADDER } from '../game/modes';
 
 export function Match({ game, practice, asking, prefs, setPrefs, onLeave }: { game: Game; practice: boolean; /** The "Leave the room?" question is open on top. */ asking: boolean; prefs: Prefs; setPrefs: (p: Prefs) => void; onLeave: () => void }) {
   const c = game.room!.client, st = c.state, h = game.hud, me = st.players.find((p) => p.slot === st.slot);
   const [menu, setMenu] = useState(false), [talk, setTalk] = useState(false);
   const mirror = useRef<HTMLDivElement>(null), bubbles = useRef<HTMLDivElement>(null);
   const playing = (st.phase === 'playing' || st.phase === 'countdown') && !st.results;
-  const team = st.settings?.mode === 'team', touch = game.controls.touch.used;
+  const set = st.settings, team = set?.teams ?? false, touch = game.controls.touch.used;
 
-  useEffect(() => { game.controls.active = playing && !menu && !talk && !asking && !st.paused; if (!game.controls.active) game.controls.clear(); return () => { game.controls.active = false; }; }, [game, playing, menu, talk, asking, st.paused]);
+  useEffect(() => { game.controls.active = playing && h.driving && !menu && !talk && !asking && !st.paused; if (!game.controls.active) game.controls.clear(); return () => { game.controls.active = false; }; }, [game, playing, h.driving, menu, talk, asking, st.paused]);
   useEffect(() => {
     game.controls.onKey = (k) => {
       if (k === 'horn') c.send({ t: 'horn' });
@@ -45,42 +47,58 @@ export function Match({ game, practice, asking, prefs, setPrefs, onLeave }: { ga
 
   const now = performance.now(), notes = game.chat.filter((n) => now - n.at < 5000);
   const latest = new Map(notes.map((n) => [n.slot, n]));
-  const top = h.rows.slice(0, touch ? 3 : 5), mine = h.rows.findIndex((r) => r.slot === st.slot), low = h.hp <= 30 && h.alive;
+  const top = h.rows.slice(0, touch || prefs.small ? 3 : 5), mine = h.rows.findIndex((r) => r.slot === st.slot), low = h.hp <= 30 && h.alive;
   // Only one message holds the middle of the screen at a time.
-  const stopped = st.paused || st.quiet;
-  const holder = h.crownBy >= 0 ? (h.crownBy === st.slot ? 'You have the crown' : `${st.players.find((p) => p.slot === h.crownBy)?.name ?? 'Someone'} has the crown`) : h.crownBy === -1 ? 'The crown is free' : '';
+  const stopped = st.paused || st.quiet, one = set?.modifiers.includes('glass');
+  const who = (slot: number) => (slot === st.slot ? 'You' : st.players.find((p) => p.slot === slot)?.name ?? 'Someone');
+  const has = (slot: number, what: string) => `${who(slot)} ${slot === st.slot ? 'have' : 'has'} ${what}`;
+  const boss = h.rows.find((r) => r.roller), own = h.flags && me ? h.flags[me.team] : null, theirs = h.flags && me ? h.flags[1 - me.team] : null;
+  // One line under the clock says where the thing everyone is after is now.
+  const status: [string, string] | null = h.crownBy >= -1 && set?.mode === 'crown' ? ['crown', h.crownBy >= 0 ? has(h.crownBy, 'the crown') : 'The crown is free']
+    : theirs?.holder === st.slot ? ['flag', own?.home ? 'Take it to your base' : 'Get your own flag back first'] : own && !own.home ? ['flag', own.holder >= 0 ? has(own.holder, 'your flag') : 'Your flag is lying about']
+      : theirs && theirs.holder >= 0 ? ['flag', has(theirs.holder, 'their flag')]
+        : set?.mode === 'roller' ? ['roller', boss ? (boss.slot === st.slot ? 'You are the road roller' : `${boss.name} is the road roller`) : 'The keys are under the light'] : null;
+  // Playing to a target: how far you have got. Playing to the clock: the time left.
+  const got = team && me ? h.teams[me.team] : h.rows[mine]?.score ?? 0;
+  const goal = set?.mode === 'lives' ? (h.driving ? `${count(got, 'lives')} left` : `${h.rows.filter((r) => !r.out).length} still in`)
+    : set?.mode === 'ladder' ? `Step ${Math.min(got + 1, set.target)} of ${set.target}: ${WEAPON[LADDER[Math.min(got, set.target - 1)]].name}`
+      : set?.format === 'score' ? `${team ? 'Your team' : 'You'}: ${got} of ${set.target}` : '';
+  const watched = h.watching >= 0 ? st.players.find((p) => p.slot === h.watching) : null;
   return (
-    <div className={`hud${touch ? ' touch' : ''}`}>
+    <div className={`hud${touch && h.driving ? ' touch' : ''}${prefs.clean ? ' clean' : ''}`}>
       <div className="bubbles" ref={bubbles}>{[...latest.values()].filter((n) => n.slot !== st.slot).map((n) => <p key={n.id} data-slot={n.slot}>{n.text}</p>)}</div>
 
       <div className="tl">
         {team && <p className="teams"><b className="t0">{TEAM_NAMES[0]} {h.teams[0]}</b><b className="t1">{TEAM_NAMES[1]} {h.teams[1]}</b></p>}
+        {h.count === 0 && !team && h.driving && h.rows.length > 2 && <p className="rank"><b>{place(mine + 1)}</b> of {h.rows.length}</p>}
         {h.count === 0 && <ol className="board">
-          {top.map((r, i) => <li key={r.slot} className={r.slot === st.slot ? 'me' : ''}><span>{i + 1}</span><b>{r.name}</b>{r.away && <small>away</small>}{r.crown && <Icon n="crown" s={16} />}<i>{r.score}</i></li>)}
+          {top.map((r, i) => <li key={r.slot} className={`${r.slot === st.slot ? 'me' : ''}${r.out ? ' out' : ''}`}><span>{i + 1}</span><b>{r.name}</b>{r.away && <small>away</small>}{r.crown && <Icon n="crown" s={15} />}{r.flag && <Icon n="flag" s={15} />}{r.roller && <Icon n="roller" s={15} />}<i>{r.out ? 'out' : r.score}</i></li>)}
           {mine >= top.length && <li className="me"><span>{mine + 1}</span><b>{h.rows[mine].name}</b><i>{h.rows[mine].score}</i></li>}
         </ol>}
       </div>
 
       <div className="tc">
         {prefs.mirror && <div className="mirror" ref={mirror} style={h.alive ? undefined : { visibility: 'hidden' }} />}
-        {h.rows.length > 0 && <p className={`timer${h.timeLeft <= 10 && h.live ? ' last' : ''}`} role="timer">{h.timeLeft <= 10 && h.live ? `${Math.ceil(h.timeLeft)} seconds left` : clock(h.timeLeft)}</p>}
-        {holder && <p className="holder"><Icon n="crown" s={16} />{holder}</p>}
+        {h.rows.length > 0 && (goal ? <p className="timer goal">{goal}</p> : <p className={`timer${h.timeLeft <= 10 && h.live ? ' last' : ''}`} role="timer">{h.timeLeft <= 10 && h.live ? `${Math.ceil(h.timeLeft)} seconds left` : clock(h.timeLeft)}</p>)}
+        {status && <p className="holder"><Icon n={status[0]} s={16} />{status[1]}</p>}
+        {game.news && !stopped && <p className="news" key={game.news.id} aria-live="polite">{game.news.text}</p>}
       </div>
 
       <div className="tr">
         <div className="row">
-          <span className="ping">{game.room!.host ? 'Host' : h.ping < 0 ? 'Ping' : `${h.ping} ms`}</span>
+          <span className="ping">{game.room!.host ? 'Host' : h.ping < 0 ? 'Ping' : `${h.ping} ms`}{prefs.meter && `, ${h.fps} fps`}</span>
           <IconButton icon="mirror" label={prefs.mirror ? 'Hide mirror' : 'Show mirror'} on={prefs.mirror} onClick={() => setPrefs({ ...prefs, mirror: !prefs.mirror })} />
           <IconButton icon="chat" label="Chat" onClick={() => setTalk(true)} />
           <IconButton icon="menu" label="Menu" onClick={() => setMenu(true)} />
         </div>
-        <ul className="feed">{game.feed.map((f) => <li key={f.id} className={f.mine ? 'mine' : ''}>{f.by ? <><b>{f.by}</b><Icon n={f.how} s={18} /><b>{f.to}</b></> : <><b>{f.to}</b> {f.how === 'fall' ? 'fell off' : 'blew up'}</>}</li>)}</ul>
+        <ul className="feed">{game.feed.map((f) => <li key={f.id} className={f.mine ? 'mine' : ''}>{f.by ? <><b>{f.by}</b><Icon n={f.how} s={17} /><b>{f.to}</b></> : <><b>{f.to}</b> {f.how === 'fall' ? 'fell off' : 'blew up'}</>}</li>)}</ul>
         <ul className="notes" aria-live="polite">{notes.slice(-3).map((n) => <li key={n.id}><b>{st.players.find((p) => p.slot === n.slot)?.name}</b> {n.text}</li>)}</ul>
       </div>
 
-      {h.count > 0 && !stopped && <div className="mid count"><p className="big" key={h.count}>{h.count}</p><p>{MODE[st.settings!.mode].name} on {ARENA[st.arena!]}{st.rounds > 1 && `, round ${st.round} of ${st.rounds}`}</p></div>}
-      {game.banner && h.alive && !stopped && <div className="mid did" key={game.banner.id}><p>You smashed <b>{game.banner.name}</b></p><p className="line">{game.banner.line}</p></div>}
-      {!h.alive && h.live && game.death && !stopped && <div className="mid smashed">
+      {h.count > 0 && !stopped && <div className="mid count"><p className="big" key={h.count}>{h.count}</p><p>{modeName(set!.mode, team)} on {ARENA[st.arena!]}{st.rounds > 1 && `, round ${st.round} of ${st.rounds}`}</p><p className="how">{MODE[set!.mode].how}</p></div>}
+      {game.banner && h.alive && !stopped && <div className="mid did" key={game.banner.id}>{game.banner.title && <p className="shout">{game.banner.title}</p>}<p>You smashed <b>{game.banner.name}</b></p><p className="line">{game.banner.line}</p></div>}
+      {h.frozen && h.alive && !stopped && <div className="mid did"><p className="line">Frozen</p><p>Hold on, you thaw in a moment</p></div>}
+      {!h.alive && h.live && game.death && !stopped && h.driving && <div className="mid smashed">
         {game.death.why === 'smashed' ? <>
           <Face src={c.media.get(game.death.slot)?.face} slot={game.death.slot} size={76} />
           <div><p>Smashed by <b>{game.death.name}</b></p><p className="line">{game.death.line}</p><p>Back in {h.respawn}</p></div>
@@ -90,12 +108,18 @@ export function Match({ game, practice, asking, prefs, setPrefs, onLeave }: { ga
 
       {st.quiet && !st.paused && <div className="mid count"><p className="line">No signal from the host</p><p>Trying to reach them again. Move closer to the hotspot phone.</p></div>}
 
-      {h.alive && <div className="health">
-        <div className={`bar${low ? ' low' : ''}`}><i style={{ transform: `scaleX(${h.hp / 100})` }} /></div>
-        <b>{low ? `Low health, ${h.hp}` : `Health ${h.hp}`}</b>
+      {watched && h.live && !stopped && <div className="watch">
+        <IconButton icon="left" label="Previous driver" onClick={() => game.look(-1)} />
+        <p><b>{watched.name}</b><small>{me?.watching ? 'You are watching' : 'You are out. Watch how it ends'}</small></p>
+        <IconButton icon="right" label="Next driver" onClick={() => game.look(1)} />
       </div>}
 
-      {touch ? <Touch game={game} /> : <div className="held">{h.weapon ? <><Icon n={h.weapon} s={34} /><div><b>{WEAPON[h.weapon].name}</b><span>{h.weapon === 'star' ? 'Press Space' : `${h.ammo} left, Space to fire`}</span></div></> : <div><b>No weapon</b><span>Drive into a tiffin</span></div>}</div>}
+      {h.alive && h.driving && <div className="health">
+        <div className={`bar${low || one ? ' low' : ''}`}><i style={{ transform: `scaleX(${one ? 1 : h.hp / 100})` }} /></div>
+        <b>{one ? 'One hit and you are out' : low ? `Low health, ${h.hp}` : `Health ${h.hp}`}</b>
+      </div>}
+
+      {h.driving && (touch ? <Touch game={game} /> : <div className="held">{h.weapon ? <><Icon n={h.weapon} s={26} /><div><b>{WEAPON[h.weapon].name}</b><span>{held(h.weapon, h.ammo)}</span></div>{h.charge > 0 && <i className="wind"><i style={{ transform: `scaleX(${h.charge})` }} /></i>}</> : <div><b>{h.roller ? 'Road roller' : 'No weapon'}</b><span>{h.roller ? 'Drive into everyone' : set?.mode === 'roller' ? 'Find the keys' : h.carrying ? 'Not while carrying' : 'Drive into a tiffin'}</span></div>}</div>)}
       {touch && innerHeight > innerWidth && h.count > 0 && <p className="turn">Turn your phone sideways for a wider view</p>}
 
       {talk && <div className="talk" onPointerDown={(e) => { if (e.target === e.currentTarget) setTalk(false); }}>
@@ -113,9 +137,32 @@ export function Match({ game, practice, asking, prefs, setPrefs, onLeave }: { ga
   );
 }
 
+const held = (w: WeaponId, n: number) => (w === 'star' || w === 'spikes' ? (n < (w === 'star' ? 5 : 6) ? `${n} seconds left` : 'Press Space') : w === 'jack' ? `${n} left, hold Space to throw` : w === 'rapid' || w === 'gun' ? `${n} left, hold Space` : `${n} left, Space to fire`);
+
 export function PrefsForm({ prefs, setPrefs }: { prefs: Prefs; setPrefs: (p: Prefs) => void }) {
-  const row = (k: keyof Prefs, name: string, how: string) => <label className="switch"><span><b>{name}</b><small>{how}</small></span><input type="checkbox" checked={prefs[k]} onChange={(e) => setPrefs({ ...prefs, [k]: e.target.checked })} /></label>;
-  return <div className="switches">{row('sound', 'Sound', 'Engine, horns and explosions')}{row('mirror', 'Rear-view mirror', 'See who is chasing you. M on a keyboard')}{row('auto', 'Never stop', 'On phones, keep driving even when your steering thumb is up')}{row('low', 'Simple graphics', 'No shadows and less smoke. Smoother on older phones')}</div>;
+  const [full, setFull] = useState(!!document.fullscreenElement);
+  useEffect(() => { const f = () => setFull(!!document.fullscreenElement); document.addEventListener('fullscreenchange', f); return () => document.removeEventListener('fullscreenchange', f); }, []);
+  const set = (p: Partial<Prefs>) => setPrefs({ ...prefs, ...p });
+  type Switch = { [K in keyof Prefs]: Prefs[K] extends boolean ? K : never }[keyof Prefs];
+  const row = (k: Switch, name: string, how: string) => <label className="switch"><span><b>{name}</b><small>{how}</small></span><input type="checkbox" checked={prefs[k]} onChange={(e) => set({ [k]: e.target.checked })} /></label>;
+  return (
+    <>
+      <label className="field">Volume: {prefs.volume ? `${Math.round(prefs.volume * 100)}%` : 'off'}<input type="range" min={0} max={1} step={0.05} value={prefs.volume} onChange={(e) => set({ volume: Number(e.target.value) })} /></label>
+      <Pick label="Camera" value={prefs.camera} options={[{ v: 'near', name: 'Close' }, { v: 'normal', name: 'Normal' }, { v: 'wide', name: 'Wide' }]} onPick={(camera) => set({ camera })} />
+      <Pick label="Graphics" value={prefs.quality} options={[{ v: 'auto', name: 'Automatic' }, { v: 'high', name: 'High' }, { v: 'low', name: 'Simple' }]} onPick={(quality) => set({ quality })} />
+      <Pick label="Frames a second" value={prefs.fps} options={[{ v: 60, name: '60' }, { v: 30, name: '30, saves battery' }]} onPick={(fps) => set({ fps })} />
+      {!!document.documentElement.requestFullscreen && <div className="row"><button type="button" className="btn quiet" onClick={() => { void (full ? document.exitFullscreen() : document.documentElement.requestFullscreen({ navigationUI: 'hide' })).catch(() => {}); }}>{full ? 'Leave full screen' : 'Full screen'}</button></div>}
+      <div className="switches">
+        {row('mirror', 'Rear-view mirror', 'See who is chasing you. M on a keyboard')}
+        {row('tilt', 'Camera leans', 'Tips a little into turns')}
+        {row('auto', 'Never stop', 'On phones, keep driving even when your steering thumb is up')}
+        {row('pad', 'Gamepad', 'Left stick to steer, triggers for go and brake, A to fire')}
+        {row('small', 'Small scoreboard', 'Only the top three and you')}
+        {row('meter', 'Show frame rate', 'Next to your ping')}
+        {row('clean', 'Hide the screen text', 'For recording videos. Your driving buttons stay')}
+      </div>
+    </>
+  );
 }
 
 /** Left thumb: hold to go, slide to steer, from wherever it lands. Right thumb fires. */
@@ -136,10 +183,10 @@ function Touch({ game }: { game: Game }) {
         <span className="stick" style={knob ? { left: knob.x, top: knob.y, bottom: 'auto' } : undefined}><i style={{ transform: `translateX(${knob?.d ?? 0}px)` }} />{!knob && <b>Hold and slide</b>}</span>
       </div>
       <div className="pedals">
-        <button type="button" className="pedal horn" aria-label="Horn" onPointerDown={(e) => { e.preventDefault(); game.room?.client.send({ t: 'horn' }); }}><Icon n="horn" s={26} /></button>
-        <button type="button" className="pedal" aria-label="Brake and reverse" {...hold('brake')}><Icon n="brake" s={28} /></button>
-        <button type="button" className={`fire${h.weapon ? ' armed' : ''}`} aria-label={h.weapon ? `Fire ${WEAPON[h.weapon].name}, ${h.ammo} left` : 'No weapon yet'} {...hold('fire')}>
-          {h.weapon ? <><Icon n={h.weapon} s={44} />{h.weapon !== 'star' && <b>{h.ammo}</b>}</> : <span>Find a tiffin</span>}
+        <button type="button" className="pedal horn" aria-label="Horn" onPointerDown={(e) => { e.preventDefault(); game.room?.client.send({ t: 'horn' }); }}><Icon n="horn" s={23} /></button>
+        <button type="button" className="pedal" aria-label="Brake and reverse" {...hold('brake')}><Icon n="brake" s={25} /></button>
+        <button type="button" className={`fire${h.weapon ? ' armed' : ''}`} style={h.charge ? { backgroundImage: `conic-gradient(var(--ink) ${h.charge * 360}deg, transparent 0)` } : undefined} aria-label={h.weapon ? `Fire ${WEAPON[h.weapon].name}, ${h.ammo} left` : 'No weapon yet'} {...hold('fire')}>
+          {h.weapon ? <><Icon n={h.weapon} s={32} /><b>{h.ammo}</b></> : <span>{h.roller ? 'Ram them' : h.carrying ? 'Hands full' : game.room?.client.state.settings?.mode === 'roller' ? 'Find the keys' : 'Find a tiffin'}</span>}
         </button>
       </div>
     </>
@@ -156,9 +203,9 @@ function ResultsView({ game, onLeave }: { game: Game; onLeave: () => void }) {
   const c = game.room!.client, st = c.state, r = st.results!, left = useCountdown(st.nextAt), me = st.players.find((p) => p.slot === st.slot);
   // By person, not seat: someone who joined just now may sit where a bot was.
   const mineRow = (x: ResultRow) => !x.bot && x.pid === me?.pid;
-  const i = r.rows.findIndex(mineRow), cup = r.rounds > 1, crown = r.mode === 'crown';
+  const i = r.rows.findIndex(mineRow), cup = r.rounds > 1, team = r.teams;
   const teams = [0, 1].map((t) => r.rows.filter((x) => x.team === t).reduce((s, x) => s + x.score, 0));
-  const title = r.mode === 'team' ? (teams[0] === teams[1] ? 'A draw' : `${TEAM_NAMES[teams[0] > teams[1] ? 0 : 1]} win ${Math.max(...teams)} to ${Math.min(...teams)}`) : i === 0 ? 'You win' : `${r.rows[0].name} wins`;
+  const title = team ? (teams[0] === teams[1] ? 'A draw' : `${TEAM_NAMES[teams[0] > teams[1] ? 0 : 1]} win ${Math.max(...teams)} to ${Math.min(...teams)}`) : i === 0 ? 'You win' : `${r.rows[0]?.name ?? 'Nobody'} wins`;
   const name = (pid: string) => r.rows.find((x) => x.pid === pid)?.name ?? '';
   const mine = me ? r.grudges.filter(([a, b]) => a === me.pid || b === me.pid).sort((a, b) => b[2] - a[2]).slice(0, 2) : [];
   const last = r.round >= r.rounds;
@@ -168,11 +215,12 @@ function ResultsView({ game, onLeave }: { game: Game; onLeave: () => void }) {
         <button type="button" className="btn quiet" onClick={onLeave}>Leave</button>
         {me?.admin ? <button type="button" className="btn main" onClick={() => c.send({ t: 'next' })}>{last ? (cup ? 'To the podium' : 'Back to the room') : `Start round ${r.round + 1}`}</button> : <p className="note wait">{st.paused ? 'Waiting for the host to come back' : `${last ? (cup ? 'Podium' : 'Back to the room') : `Round ${r.round + 1}`} in ${left} s`}</p>}
       </>}>
-        <p className="note">{i >= 0 ? `You finished ${place(i + 1)}. ` : 'You joined after this round. '}{MODE[r.mode].name}, {ARENA[r.arena]}{cup && `, round ${r.round} of ${r.rounds}`}.</p>
+        <p className="note">{i >= 0 ? `You finished ${place(i + 1)}. ` : me?.watching ? 'You watched this round. ' : 'You joined after this round. '}{modeName(r.mode, team)}, {ARENA[r.arena]}{cup && `, round ${r.round} of ${r.rounds}`}.</p>
         <table className="table">
-          <thead><tr><th>Driver</th><th>{crown ? 'Seconds' : 'Score'}</th><th className="tiny-off">Smashes</th><th className="slim-off">Smashed</th>{cup && <th>Points</th>}</tr></thead>
-          <tbody>{r.rows.map((x, k) => <tr key={x.slot} className={mineRow(x) ? 'me' : ''}><td><span className="pos">{k + 1}</span><Face src={x.bot ? '' : c.media.get(x.slot)?.face} slot={x.slot} size={32} /><span className="who"><b>{x.name}</b>{(x.bot || r.mode === 'team') && <small>{r.mode === 'team' ? `${TEAM_NAMES[x.team]}${x.bot ? ', bot' : ''}` : 'Bot'}</small>}</span>{r.mode === 'team' && <i className={`dot slim-off t${x.team}`} />}</td><td>{x.score}</td><td className="tiny-off">{x.smashes}</td><td className="slim-off">{x.deaths}</td>{cup && <td>{x.points}</td>}</tr>)}</tbody>
+          <thead><tr><th>Driver</th><th>{MODE[r.mode].score}</th><th className="tiny-off">Smashes</th><th className="slim-off">Smashed</th>{cup && <th>Points</th>}</tr></thead>
+          <tbody>{r.rows.map((x, k) => <tr key={x.slot} className={mineRow(x) ? 'me' : ''}><td><span className="pos">{k + 1}</span><Face src={x.bot ? '' : c.media.get(x.slot)?.face} slot={x.slot} size={32} /><span className="who"><b>{x.name}</b>{(x.bot || team) && <small>{team ? `${TEAM_NAMES[x.team]}${x.bot ? ', bot' : ''}` : 'Bot'}</small>}</span>{team && <i className={`dot slim-off t${x.team}`} />}</td><td>{x.score}</td><td className="tiny-off">{x.smashes}</td><td className="slim-off">{x.deaths}</td>{cup && <td>{x.points}</td>}</tr>)}</tbody>
         </table>
+        {i >= 0 && r.rows[i].streak > 2 && <p className="note">Your best run was {r.rows[i].streak} smashes without being smashed.</p>}
         {mine.map(([a, b, n]) => <p className="note" key={a + b}>{a === me!.pid ? `You smashed ${name(b)} ${times(n)}.` : `${name(a)} smashed you ${times(n)}.`}</p>)}
       </Panel>
     </div>

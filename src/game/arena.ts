@@ -26,7 +26,7 @@ export interface Solid {
 }
 
 export interface Decor {
-  kind: 'palm' | 'tank' | 'awning' | 'bulbs' | 'laundry' | 'pole' | 'stall' | 'boat' | 'crane' | 'dish' | 'pots' | 'bunting' | 'building' | 'container' | 'lighthouse' | 'sign' | 'elephant' | 'ferris' | 'canopy' | 'umbrella' | 'bush' | 'hill' | 'houseboat' | 'arch' | 'bus' | 'lamp' | 'rail';
+  kind: 'palm' | 'tank' | 'awning' | 'bulbs' | 'laundry' | 'pole' | 'stall' | 'boat' | 'crane' | 'dish' | 'pots' | 'bunting' | 'building' | 'container' | 'lighthouse' | 'sign' | 'elephant' | 'ferris' | 'canopy' | 'umbrella' | 'bush' | 'hill' | 'houseboat' | 'arch' | 'bus' | 'lamp' | 'rail' | 'line' | 'dash' | 'zebra' | 'tyres';
   x: number;
   y: number;
   z: number;
@@ -97,7 +97,11 @@ class Builder {
     return this.box(x, z, 0.8, 0.8, y, y + 5, 'none').put(kind, x, z, o);
   }
   put(kind: Decor['kind'], x: number, z: number, o: Partial<Decor> = {}) {
-    this.decor.push({ kind, x, z, y: 0, rot: 0, s: 1, v: 0, ...o });
+    const d: Decor = { kind, x, z, y: 0, rot: 0, s: 1, v: 0, ...o };
+    // Strings sag more the longer they are. Keep the lowest point clear of the camera.
+    if (kind === 'bulbs' || kind === 'bunting') d.y = Math.max(d.y, 7.4 + d.v * 0.05);
+    else if (kind === 'laundry') d.y = Math.max(d.y, 8);
+    this.decor.push(d);
     return this;
   }
   crate(x: number, z: number, y = 0) {
@@ -146,6 +150,13 @@ function gully(): Arena {
     b.put('bulbs', 36 * s, 0, { v: 30, y: 6, rot: Math.PI / 2 }).tree('lamp', 18 * s, 14 * s).tree('lamp', 18 * s, -14 * s).tree('lamp', 33 * s, 57.5 * s).tree('lamp', 33 * s, -57.5 * s);
     for (const [x, z] of [[62, 34], [-20, 62.5], [62, -40]]) b.put('pots', x * s, z * s, { rot: Math.abs(x) > 60 ? Math.PI / 2 : 0 });
   }
+  // Painted road: edge lines round every block, a dashed middle, and zebra crossings into the square.
+  for (const s of [-1, 1]) for (const t of [-1, 1]) {
+    for (const x of [15.4, 33.6, 38.4, 58.6]) b.put('line', x * s, 37 * t, { v: 43, rot: Math.PI / 2 });
+    for (const z of [15.4, 33.2, 38.6, 58.6]) b.put('line', 37 * s, z * t, { v: 43 });
+    b.put('dash', 61.4 * s, 31 * t, { v: 54, rot: Math.PI / 2 }).put('dash', 31 * s, 61.4 * t, { v: 54 }).put('dash', 36 * s, 38 * t, { v: 40, rot: Math.PI / 2 });
+  }
+  for (const s of [-1, 1]) b.put('zebra', 24 * s, 0, { v: 26 }).put('dash', 46 * s, 0, { v: 22 }).put('tyres', 11 * s, 16 * s, { v: 14, rot: 0.6 }).put('tyres', 59 * s, 52 * s, { v: 16, rot: 1.9 }).put('tyres', 36 * s, -12 * s, { v: 12, rot: 1.4 });
   // Square: a round-ish plinth with a banyan.
   b.box(0, 0, 5, 5, 0, 1.3, 'trim').box(0, 0, 5, 5, 0, 1.3, 'trim', Math.PI / 4).put('palm', 0, 0, { y: 1.3, s: 1.5 });
   for (let i = 0; i < 4; i++) for (let k = -3; k <= 3; k++) {
@@ -215,6 +226,8 @@ function harbour(): Arena {
     b.spawn(47 * s, 57 * s).spawn(-47 * s, 57 * s).spawn(78 * s, 17 * s).spawn(78 * s, -17 * s).spawn(14 * s, 44 * s).spawn(28 * s, -14 * s).spawn(48 * s, 4 * s).spawn(-16 * s, 34 * s);
     b.pad(-28 * s, 12 * s, back - Math.PI).pad(0, 57 * s, back - Math.PI);
   }
+  for (const s of [-1, 1]) for (const x of [-26, 0, 26]) b.put('dash', x, 58 * s, { v: 22 });
+  for (const s of [-1, 1]) b.put('line', 50.4 * s, 0, { v: 118, rot: Math.PI / 2 }).put('dash', 27 * s, 0, { v: 60, rot: Math.PI / 2 }).put('tyres', 10 * s, 22 * s, { v: 18, rot: 1.2 }).put('tyres', -40 * s, 8 * s, { v: 14, rot: 0.3 });
   b.put('crane', -34, 46, { y: 5.6 }).put('lighthouse', 122, 78, { y: -4, s: 1.5 });
   for (const [x, z] of [[-86, -80], [-56, -88], [58, 90], [92, 84], [-26, 92], [20, -92]]) b.put('palm', x, z, { y: -1.5, s: 1.6 });
   for (let i = -3; i <= 3; i++) b.put('building', i * 19, -80 - Math.abs(i % 2) * 5, { s: 9 + ((i * 5 + 20) % 6), v: (i + 6) % 5, rot: Math.PI / 2 }).put('building', i * 19 + 6, 80 + Math.abs(i % 2) * 5, { s: 8 + ((i * 3 + 20) % 6), v: (i + 8) % 5, rot: Math.PI / 2 });
@@ -248,6 +261,7 @@ function maidan(): Arena {
     b.spawn(50 * s, 38 * s).spawn(-40 * s, 41 * s).spawn(53 * s, 0).spawn(26 * s, -40 * s).spawn(0, 42 * s).spawn(22 * s, 20 * s).spawn(-34 * s, 10 * s).spawn(54 * s, -20 * s);
     b.pad(46 * s, 12 * s, s > 0 ? 0 : Math.PI).pad(-10 * s, 42 * s, s > 0 ? Math.PI / 2 : -Math.PI / 2);
   }
+  for (const s of [-1, 1]) b.put('tyres', 30 * s, 10 * s, { v: 20, rot: 0.5 }).put('tyres', -20 * s, 22 * s, { v: 16, rot: 2.2 });
   b.put('ferris', 84, -46, { rot: -0.9, s: 1.3 });
   for (const [x, z] of [[-80, -40], [-84, 10], [-78, 52], [30, -70], [-30, -72], [40, 72], [80, 30]]) b.put('palm', x, z, { s: 2 });
   for (let i = 0; i < 18; i++) { const a = i * 2.4, r = 96 + ((i * 13) % 26); b.put('building', Math.cos(a) * r, Math.sin(a) * r, { s: 7 + ((i * 7) % 6), v: i % 5, rot: a }); }
@@ -302,9 +316,10 @@ function backwater(): Arena {
     b.box(39 * s, 0, 36, 9, -0.5, 0, 'wood').box(62 * s, 18.5 * s, 9, 13, -0.5, 0, 'wood').box(62 * s, -18.5 * s, 9, 13, -0.5, 0, 'wood');
     b.box(24.5 * s, 22.5 * s, 13, 9, -0.5, 0, 'wood', -Math.PI / 4).box(24.5 * s, -22.5 * s, 13, 9, -0.5, 0, 'wood', Math.PI / 4);
     b.ramp(-21 * s, 42 * s, 9, 14.2, 0, 2, 'wood', s > 0 ? -Math.PI / 2 : Math.PI / 2).ramp(21 * s, 42 * s, 9, 14.2, 0, 2, 'wood', s > 0 ? Math.PI / 2 : -Math.PI / 2).box(0, 42 * s, 28, 9, -0.5, 2, 'wood');
+    for (const e of [-1, 1]) b.box(8.6 * e, 25 * s, 7, 6.6, 0, 3, 'none');
     b.put('rail', 39 * s, 4.4, { v: 32 }).put('rail', 39 * s, -4.4, { v: 32 }).put('rail', 0, 46.4 * s, { y: 2, v: 28 }).put('rail', -9 * s, 37.6 * s, { y: 2, v: 9 }).put('rail', 9 * s, 37.6 * s, { y: 2, v: 9 });
     // The houseboat is a way up to the high bridge.
-    b.box(0, 24 * s, 9, 8, -1, 0.35, 'wood').ramp(0, 33 * s, 8, 10.2, 0.35, 2, 'wood', back).put('houseboat', 0, 26 * s, { y: -1.4, rot: Math.PI / 2, v: s > 0 ? 0 : 1 });
+    b.box(0, 24 * s, 9, 8, -1, 0.35, 'wood').ramp(0, 33 * s, 8, 10.2, 0.35, 2, 'wood', back).put('houseboat', 0, 25 * s, { y: -1.4, v: s > 0 ? 0 : 1 });
     b.mound(52 * s, 46 * s, 16, 5, 1.9, 'floor').box(50 * s, -46 * s, 12, 9, 0, 4.6, 'wallA').box(36 * s, -34 * s, 6, 1, 0, 1.1, 'trim', 0.5).box(38 * s, 34 * s, 1, 6, 0, 1.1, 'trim', 0.4);
     b.box(68 * s, 9.5 * s, 8, 1, 0, 1.1, 'trim');
     for (const [x, z] of [[17, -16], [-17, -16], [65, 57], [31, 56], [31, -56], [66, -30], [77, -10], [66, 28]]) b.tree('palm', x * s, z * s, { s: 1.1, rot: x + z });

@@ -1,13 +1,17 @@
 import QRCode from 'qrcode';
 import { useEffect, useState } from 'react';
-import { ALL_WEAPONS, type ArenaId, type ModeId, type ModifierId, type Settings } from '../game/types';
+import { MINUTES, MODE_IDS, MODES, toggleTwist } from '../game/modes';
+import { ALL_MODIFIERS, ALL_WEAPONS, type ArenaId, type Settings } from '../game/types';
 import { LIMITS } from '../net/protocol';
 import { TEAM_NAMES } from '../view/kart';
 import type { Game } from './game';
 import { Icon } from './icons';
 import { Face, Panel, Pick, Toggles } from './parts';
 import { READY_RULES, saved, type Rule } from './store';
-import { ARENA, MODE, MODIFIER, WEAPON } from './words';
+import { ARENA, MODE, MODIFIER, modeName, WEAPON } from './words';
+
+/** Small pictures of the arenas, made by `npm run arenas`. */
+const PICTURES = import.meta.glob<string>('./arenas/*.jpg', { eager: true, query: '?url', import: 'default' });
 
 export function ChatBox({ game, label, focus }: { game: Game; label: string; focus?: boolean }) {
   const [text, setText] = useState('');
@@ -91,8 +95,8 @@ export function Lobby({ game, practice, onLeave, onGarage }: { game: Game; pract
   const [rules, setRules] = useState<Rule[]>(() => saved.rules()), [naming, setNaming] = useState<string | null>(null), [check, setCheck] = useState(false);
   if (!s || !me) return <Panel title="Joining"><p className="note">Taking your seat.</p></Panel>;
   const admin = me.admin, set = (n: Partial<Settings>) => client.send({ t: 'set', settings: n });
-  const same = (r: Rule) => (['mode', 'arena', 'minutes', 'rounds'] as const).every((k) => r.settings[k] === s[k]) && r.settings.weapons.join() === s.weapons.join() && r.settings.modifiers.join() === s.modifiers.join();
-  const lan = st.code === 'LAN', open = Math.max(0, s.maxPlayers - st.players.length);
+  const same = (r: Rule) => (['mode', 'arena', 'format', 'teams', 'rounds'] as const).every((k) => r.settings[k] === s[k]) && (s.format === 'time' ? r.settings.minutes === s.minutes : r.settings.target === s.target) && r.settings.weapons.join() === s.weapons.join() && r.settings.modifiers.join() === s.modifiers.join();
+  const lan = st.code === 'LAN', open = Math.max(0, s.maxPlayers - st.players.length), rule = MODES[s.mode], any = rule.pickWeapons;
   return (
     <>
       <Panel wide={!practice} title={practice ? 'Practice' : lan ? 'Laptop room' : `Room ${st.code}`} onBack={onLeave}
@@ -105,7 +109,7 @@ export function Lobby({ game, practice, onLeave, onGarage }: { game: Game; pract
               {st.players.map((p) => (
                 <li key={p.slot}>
                   <Face src={client.media.get(p.slot)?.face} slot={p.slot} size={40} />
-                  <span className="who"><b>{p.name}</b><small>{[p.slot === st.slot && 'You', p.admin && 'Host', p.away ? 'Away' : !p.admin && p.ping >= 0 && `${p.ping} ms`, s.mode === 'team' && TEAM_NAMES[p.team]].filter(Boolean).join(', ')}</small></span>
+                  <span className="who"><b>{p.name}</b><small>{[p.slot === st.slot && 'You', p.admin && 'Host', p.away ? 'Away' : !p.admin && p.ping >= 0 && `${p.ping} ms`, p.watching ? 'Watching' : s.teams && TEAM_NAMES[p.team]].filter(Boolean).join(', ')}</small></span>
                   {admin && !p.admin && <button type="button" className="btn quiet slim" onClick={() => client.send({ t: 'kick', slot: p.slot })}>Remove</button>}
                 </li>
               ))}
@@ -114,7 +118,8 @@ export function Lobby({ game, practice, onLeave, onGarage }: { game: Game; pract
             <div className="row">
               <button type="button" className="btn quiet" onClick={onGarage}>Edit your kart</button>
               {!admin && <button type="button" className="btn quiet" onClick={() => setCheck(true)}>Check connection</button>}
-              {s.mode === 'team' && <button type="button" className="btn quiet" onClick={() => client.send({ t: 'team', team: me.team ? 0 : 1 })}>Switch team</button>}
+              {(s.watch || me.watching) && <button type="button" className="btn quiet" onClick={() => client.send({ t: 'watch', on: !me.watching })}>{me.watching ? 'Drive instead' : 'Just watch'}</button>}
+              {s.teams && !me.watching && <button type="button" className="btn quiet" onClick={() => client.send({ t: 'team', team: me.team ? 0 : 1 })}>Switch team</button>}
             </div>
               <h2>Chat</h2>
               <ul className="chat-log" aria-live="polite">{game.chat.slice(-6).map((c) => <li key={c.id}><b>{st.players.find((p) => p.slot === c.slot)?.name ?? 'Someone'}</b> {c.text}</li>)}{!game.chat.length && <li className="dim">Say hello while everyone joins.</li>}</ul>
@@ -123,18 +128,37 @@ export function Lobby({ game, practice, onLeave, onGarage }: { game: Game; pract
           <div className="rules">
             <Pick label="House rules" value={[...READY_RULES, ...rules].find(same)?.name ?? ''} disabled={!admin} options={[...READY_RULES, ...rules].map((r) => ({ v: r.name, name: r.name }))}
               onPick={(n) => { const r = [...rules, ...READY_RULES].find((x) => x.name === n)!; set({ ...r.settings, maxPlayers: s.maxPlayers, bots: s.bots }); }} />
-            <Pick label={`Mode: ${MODE[s.mode].how.toLowerCase()}`} value={s.mode} disabled={!admin} options={(Object.keys(MODE) as ModeId[]).map((v) => ({ v, name: MODE[v].name }))} onPick={(mode) => set({ mode })} />
-            <Pick label="Arena" value={s.arena} disabled={!admin} options={(Object.keys(ARENA) as (ArenaId | 'random')[]).map((v) => ({ v, name: ARENA[v] }))} onPick={(arena) => set({ arena })} />
+            <Pick label="Mode" note={`${modeName(s.mode, s.teams)}. ${MODE[s.mode].how}.`} value={s.mode} disabled={!admin} options={MODE_IDS.map((v) => ({ v, name: MODE[v].name }))} onPick={(mode) => set({ mode })} />
             <div className="pair">
-              <Pick label="Minutes" value={s.minutes} disabled={!admin} options={[1, 2, 3, 5].map((v) => ({ v, name: String(v) }))} onPick={(minutes) => set({ minutes })} />
-              <Pick label="Rounds" value={s.rounds} disabled={!admin} options={[1, 3, 5].map((v) => ({ v, name: String(v) }))} onPick={(rounds) => set({ rounds })} />
+              {rule.ends.length > 1 && <Pick label="Play until" value={s.format} disabled={!admin} options={[{ v: 'time', name: 'Time is up' }, { v: 'score', name: 'A target' }]} onPick={(format) => set({ format })} />}
+              {s.format === 'time' ? <Pick label="Minutes" value={s.minutes} disabled={!admin} options={MINUTES.map((v) => ({ v, name: String(v) }))} onPick={(minutes) => set({ minutes })} />
+                : <Pick label={s.mode === 'lives' ? 'Lives each' : `First to, in ${MODE[s.mode].unit}`} value={s.target} disabled={!admin} options={rule.targets.map((v) => ({ v, name: String(v) }))} onPick={(target) => set({ target })} />}
+              {rule.teams === 'choose' && <Pick label="Sides" value={s.teams ? 1 : 0} disabled={!admin} options={[{ v: 0, name: 'Everyone alone' }, { v: 1, name: 'Two teams' }]} onPick={(v) => set({ teams: v === 1 })} />}
             </div>
+            <fieldset className="pick" disabled={!admin}>
+              <legend>Arena</legend>
+              <div className="arenas">{(Object.keys(ARENA) as (ArenaId | 'random')[]).map((v) => (
+                <button type="button" key={v} className="arena" aria-pressed={s.arena === v} onClick={() => set({ arena: v })}>
+                  {PICTURES[`./arenas/${v}.jpg`] ? <img src={PICTURES[`./arenas/${v}.jpg`]} alt="" width={160} height={90} /> : <span className="any"><Icon n="shuffle" s={30} /></span>}
+                  <b>{ARENA[v]}</b>
+                </button>
+              ))}</div>
+            </fieldset>
             <div className="pair">
-              <Pick label="Places" value={s.maxPlayers} disabled={!admin} options={[4, 6, 8, 10, 12].map((v) => ({ v, name: String(v) }))} onPick={(maxPlayers) => set({ maxPlayers })} />
+              <Pick label="Places" value={s.maxPlayers} disabled={!admin} options={[2, 4, 6, 8, 10, 12].map((v) => ({ v, name: String(v) }))} onPick={(maxPlayers) => set({ maxPlayers })} />
               <Pick label="Empty places" value={s.bots ? 1 : 0} disabled={!admin} options={[{ v: 1, name: 'Bots' }, { v: 0, name: 'Leave empty' }]} onPick={(v) => set({ bots: v === 1 })} />
+              <Pick label="Rounds" value={s.rounds} disabled={!admin} options={[1, 3, 5].map((v) => ({ v, name: v === 1 ? '1' : `${v}, tournament` }))} onPick={(rounds) => set({ rounds })} />
+              {!practice && <Pick label="Watching" value={s.watch ? 1 : 0} disabled={!admin} options={[{ v: 1, name: 'Allowed' }, { v: 0, name: 'Everyone plays' }]} onPick={(v) => set({ watch: v === 1 })} />}
             </div>
-            <Toggles label="Weapons" values={s.weapons} disabled={!admin} options={ALL_WEAPONS.map((v) => ({ v, name: WEAPON[v].name }))} onChange={(weapons) => weapons.length && set({ weapons })} />
-            <Toggles label="Twists" values={s.modifiers} disabled={!admin} options={(Object.keys(MODIFIER) as ModifierId[]).map((v) => ({ v, name: MODIFIER[v] }))} onChange={(modifiers) => set({ modifiers })} />
+            {any ? <>
+              <Toggles label={`Weapons, ${s.weapons.length ? `${s.weapons.length} of ${ALL_WEAPONS.length}` : 'none, so only shoving counts'}`} values={s.weapons} disabled={!admin} options={ALL_WEAPONS.map((v) => ({ v, name: WEAPON[v].name, icon: v }))} onChange={(weapons) => set({ weapons })} />
+              {admin && <div className="row">
+                <button type="button" className="btn quiet slim" onClick={() => set({ weapons: [...ALL_WEAPONS] })}>All on</button>
+                <button type="button" className="btn quiet slim" onClick={() => set({ weapons: [] })}>All off</button>
+                <button type="button" className="btn quiet slim" onClick={() => { const w = ALL_WEAPONS.filter(() => Math.random() < 0.45); set({ weapons: w.length ? w : ['rocket'] }); }}>Shuffle</button>
+              </div>}
+            </> : <p className="note">{s.mode === 'ladder' ? 'Everyone gets the same weapons in the same order.' : 'There are no weapons in this mode, only the roller.'}</p>}
+            <Toggles label="Twists" note={s.modifiers.map((m) => `${MODIFIER[m].name}: ${MODIFIER[m].how.toLowerCase()}`).join('. ')} values={s.modifiers} disabled={!admin} options={ALL_MODIFIERS.map((v) => ({ v, name: MODIFIER[v].name }))} onChange={(_, m) => set({ modifiers: toggleTwist(s.modifiers, m) })} />
             {admin && (naming === null
               ? <button type="button" className="btn quiet" onClick={() => setNaming('')}>Save these as house rules</button>
               : <form className="chat-form" onSubmit={(e) => { e.preventDefault(); let n = naming.trim(); if (READY_RULES.some((x) => x.name.toLowerCase() === n.toLowerCase())) n = `My ${n}`; if (n) { const r = [...rules.filter((x) => x.name !== n), { name: n, settings: s }].slice(-8); setRules(r); saved.setRules(r); } setNaming(null); }}>

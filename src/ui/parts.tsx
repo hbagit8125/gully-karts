@@ -13,22 +13,24 @@ export function IconButton({ icon, label, onClick, on, big }: { icon: IconName; 
 }
 
 /** A row of choices where one is picked. The picked one is solid and ticked, not just tinted. */
-export function Pick<T extends string | number>({ label, value, options, onPick, disabled }: { label: string; value: T; options: { v: T; name: string }[]; onPick: (v: T) => void; disabled?: boolean }) {
+export function Pick<T extends string | number>({ label, note, value, options, onPick, disabled }: { label: string; note?: string; value: T; options: { v: T; name: string }[]; onPick: (v: T) => void; disabled?: boolean }) {
   return (
     <fieldset className="pick" disabled={disabled}>
       <legend>{label}</legend>
       <div className="chips">{options.map((o) => <button type="button" key={o.v} className="chip" aria-pressed={o.v === value} onClick={() => onPick(o.v)}>{o.name}</button>)}</div>
+      {note && <p className="note">{note}</p>}
     </fieldset>
   );
 }
-export function Toggles<T extends string>({ label, values, options, onChange, disabled }: { label: string; values: T[]; options: { v: T; name: string }[]; onChange: (v: T[]) => void; disabled?: boolean }) {
+export function Toggles<T extends string>({ label, note, values, options, onChange, disabled }: { label: string; note?: string; values: T[]; options: { v: T; name: string; icon?: IconName }[]; onChange: (v: T[], changed: T) => void; disabled?: boolean }) {
   return (
     <fieldset className="pick" disabled={disabled}>
       <legend>{label}</legend>
       <div className="chips">{options.map((o) => {
         const on = values.includes(o.v);
-        return <button type="button" key={o.v} className="chip tick" aria-pressed={on} onClick={() => onChange(on ? values.filter((x) => x !== o.v) : [...values, o.v])}>{o.name}</button>;
+        return <button type="button" key={o.v} className="chip tick" aria-pressed={on} onClick={() => onChange(on ? values.filter((x) => x !== o.v) : [...values, o.v], o.v)}>{o.icon && <Icon n={o.icon} s={18} />}{o.name}</button>;
       })}</div>
+      {note && <p className="note">{note}.</p>}
     </fieldset>
   );
 }

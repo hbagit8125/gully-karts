@@ -5,6 +5,8 @@ export class Controls {
   /** Phones: keep going without a thumb on the screen. Off means the kart goes while you steer. */
   auto = false;
   touch = { steer: 0, brake: false, down: false, fire: false, used: matchMedia('(pointer: coarse)').matches };
+  /** Whether a gamepad may drive. */
+  pad = true;
   onKey: (k: 'horn' | 'mirror' | 'chat' | 'menu') => void = () => {};
   /** Off while a menu or the chat box is open. */
   active = false;
@@ -55,6 +57,8 @@ export class Controls {
     this.keys.clear();
     Object.assign(this.touch, { steer: 0, brake: false, down: false, fire: false });
   }
+  /** Whether fire is down right now, without counting as a turn of the controls. */
+  get firing() { return this.active && (this.keys.has('Space') || this.touch.fire || (this.pad && !!navigator.getGamepads?.().find((p) => p?.connected)?.buttons[0]?.pressed)); }
   read = (): Input => {
     if (!this.active) return { steer: 0, throttle: 0, fire: false };
     const k = (...c: string[]) => c.some((x) => this.keys.has(x));
@@ -68,7 +72,7 @@ export class Controls {
       throttle = this.touch.brake ? -1 : this.touch.down || this.auto ? 1 : 0;
     }
     fire ||= this.touch.fire;
-    const pad = navigator.getGamepads?.().find((p) => p?.connected);
+    const pad = this.pad ? navigator.getGamepads?.().find((p) => p?.connected) : null;
     if (pad) {
       if (Math.abs(pad.axes[0]) > 0.12) steer = pad.axes[0];
       const go = pad.buttons[7]?.value ?? 0, stop = pad.buttons[6]?.value ?? 0;

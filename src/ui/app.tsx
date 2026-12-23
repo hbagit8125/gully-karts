@@ -7,8 +7,8 @@ import { Lobby } from './lobby';
 import { Match, PrefsForm } from './match';
 import { Face, Panel } from './parts';
 import { sound } from './sound';
-import { rivalry, saved, type Me } from './store';
-import { MODE, times, WEAPON } from './words';
+import { BADGES, level, rivalry, saved, type Me } from './store';
+import { MODE, MODIFIER, times, WEAPON } from './words';
 import { Icon } from './icons';
 import type { WeaponId } from '../game/types';
 
@@ -34,7 +34,15 @@ export function App() {
   // A horn recording can finish after leaving the garage; the room still needs it.
   useEffect(() => { if (g.room && !editing) g.room.client.send({ t: 'media', face: g.me.face, horn: g.me.hornClip }); }, [g, me.hornClip]);
   const setPrefs = (p: typeof prefs) => { saved.setPrefs(p); setPrefsState(p); };
-  useEffect(() => { sound.on = prefs.sound; g.controls.auto = prefs.auto; g.stage.quality = prefs.low ? 'low' : 'high'; if (!prefs.sound) sound.drive(null); }, [prefs, g]);
+  useEffect(() => { 
+    sound.setVolume(prefs.volume);
+    if (!prefs.volume) sound.drive(null);
+    g.controls.auto = prefs.auto; g.controls.pad = prefs.pad;
+    g.maxFps = prefs.fps;
+    Object.assign(g.stage, { view: prefs.camera, tilt: prefs.tilt, auto: prefs.quality === 'auto', budget: prefs.fps === 30 ? 42 : 21 });
+  }, [prefs, g]);
+  // Only a change of this choice redoes the picture, so graphics that were lowered by themselves stay low.
+  useEffect(() => { g.stage.quality = prefs.quality === 'low' ? 'low' : 'high'; }, [prefs.quality, g]);
   useEffect(() => { if (location.protocol === 'http:') fetch('/lan.json').then((r) => (r.ok ? r.json() : null)).then((j) => { if (j?.gully) setLan(true); }).catch(() => {}); }, []);
   useEffect(() => { const f = () => { const c = cleanCode(location.hash); if (c.length === 4 && !g.room) { setCode(c); setScreen('join'); } }; addEventListener('hashchange', f); return () => removeEventListener('hashchange', f); }, [g]);
 
@@ -108,7 +116,7 @@ export function App() {
   if (room && state?.status !== 'closed') {
     const others = state!.players.filter((p) => !p.bot).length - 1;
     const view = inMatch ? <Match game={g} practice={practice} asking={asking} prefs={prefs} setPrefs={setPrefs} onLeave={leave} />
-      : editing ? <Garage me={me} onChange={setMe} onBack={() => { setEditing(false); const m = named(); room.client.hello(m, m.key); room.client.send({ t: 'media', face: m.face, horn: m.hornClip }); }} />
+      : editing ? <Garage me={me} onChange={setMe} onCheer={(k) => g.stage.tryCheer(k)} onBack={() => { setEditing(false); const m = named(); room.client.hello(m, m.key); room.client.send({ t: 'media', face: m.face, horn: m.hornClip }); }} />
         : <Lobby game={g} practice={practice} onLeave={leave} onGarage={() => setEditing(true)} />;
     return <>
       {view}
@@ -122,7 +130,7 @@ export function App() {
   const Problem = trouble && <div className="note bad" role="alert"><p>{trouble.why}</p>{trouble.canUnlock && <button type="button" className="btn" onClick={unlock}>Allow and try again</button>}</div>;
   const nameField = <label className="field">Your name<input value={me.name} maxLength={LIMITS.name} placeholder="What friends call you" autoComplete="nickname" onChange={(e) => setMe({ ...me, name: e.target.value })} /></label>;
 
-  if (screen === 'garage') return <Garage me={me} onChange={setMe} onBack={home} />;
+  if (screen === 'garage') return <Garage me={me} onChange={setMe} onCheer={(k) => g.stage.tryCheer(k)} onBack={home} />;
   if (screen === 'rivals') return <Rivals me={me} onBack={home} />;
   if (screen === 'how') return <HowTo onBack={home} />;
   if (screen === 'options') return <Panel title="Options" onBack={home}><PrefsForm prefs={prefs} setPrefs={setPrefs} /></Panel>;
@@ -147,8 +155,8 @@ export function App() {
         <button type="button" className={`btn large${PREVIEW ? ' main' : ''}`} disabled={!!busy} onClick={solo}>Practice with bots</button>
       </div>
       <nav className="more" aria-label="More">
-        <button type="button" className="driver" onClick={() => setScreen('garage')}><Face src={me.face} slot={0} size={44} /><span><b>{me.name || 'Name your driver'}</b><small>Open the garage</small></span></button>
-        <button type="button" className="link" onClick={() => setScreen('rivals')}>Rivalries</button>
+        <button type="button" className="driver" onClick={() => setScreen('garage')}><Face src={me.face} slot={0} size={44} /><span><b>{me.name || 'Name your driver'}</b><small>Level {level(saved.totals()).level}, open the garage</small></span></button>
+        <button type="button" className="link" onClick={() => setScreen('rivals')}>Stats</button>
         <button type="button" className="link" onClick={() => setScreen('how')}>How to play</button>
         <button type="button" className="link" onClick={() => setScreen('options')}>Options</button>
       </nav>
@@ -167,12 +175,23 @@ function explain(code: string): Trouble {
 }
 
 function Rivals({ me, onBack }: { me: Me; onBack: () => void }) {
-  const [matches, setMatches] = useState(saved.matches), [sure, setSure] = useState(false);
-  const { table, grudges } = useMemo(() => rivalry(matches), [matches]);
+  const [matches, setMatches] = useState(saved.matches), [mine, setMine] = useState(saved.totals), [sure, setSure] = useState(false), [tab, setTab] = useState<'you' | 'friends'>('you');
+  const { table, grudges } = useMemo(() => rivalry(matches), [matches]), l = level(mine);
   const name = (p: string) => table.find((r) => r.pid === p)?.name ?? 'Someone';
+  const tile = (n: string | number, what: string) => <div><dt>{what}</dt><dd>{n}</dd></div>;
   return (
-    <Panel wide title="Rivalries" onBack={onBack} foot={matches.length > 0 && <button type="button" className="btn quiet" onClick={() => { if (sure) { saved.clearMatches(); setMatches([]); } setSure(!sure); }}>{sure ? 'Tap again to erase everything' : 'Start over'}</button>}>
-      {!matches.length ? <p className="note">Play a match with friends and it shows up here: who wins, who smashes whom, and who owes whom revenge.</p> : <>
+    <Panel wide title="Stats" onBack={onBack} foot={(matches.length > 0 || mine.matches > 0) && <button type="button" className="btn quiet" onClick={() => { if (sure) { saved.clearMatches(); setMatches([]); setMine(saved.totals()); } setSure(!sure); }}>{sure ? 'Tap again to erase everything' : 'Start over'}</button>}>
+      <div className="tabs" role="tablist">{([['you', 'You'], ['friends', 'Rivalries']] as const).map(([k, n]) => <button type="button" role="tab" key={k} aria-selected={tab === k} onClick={() => setTab(k)}>{n}</button>)}</div>
+      {tab === 'you' ? <>
+        <div className="level"><b>Level {l.level}</b><div className="bar" role="progressbar" aria-label="Progress to the next level" aria-valuemin={0} aria-valuemax={l.need} aria-valuenow={l.have}><i style={{ transform: `scaleX(${l.have / l.need})` }} /></div><small>{l.need - l.have} points to level {l.level + 1}</small></div>
+        <dl className="stats tiles">
+          {tile(mine.matches, 'Matches')}{tile(mine.wins, 'Wins')}{tile(mine.smashes, 'Smashes')}{tile(mine.deaths, 'Times smashed')}
+          {tile(mine.deaths ? (mine.smashes / mine.deaths).toFixed(2) : mine.smashes, 'Smashes for each time smashed')}{tile(mine.revenge, 'Revenge smashes')}{tile(mine.streak, 'Best run')}
+        </dl>
+        <h2>Badges, {BADGES.filter((b) => b.got(mine)).length} of {BADGES.length}</h2>
+        <ul className="badges">{BADGES.map((b) => <li key={b.name} className={b.got(mine) ? 'got' : ''}><Icon n={b.got(mine) ? 'star' : 'eye'} s={24} /><span><b>{b.name}</b><small>{b.got(mine) ? 'Done' : b.how}</small></span></li>)}</ul>
+        <p className="note">Matches against bots count here. Everything stays on this phone, and nothing in the garage is locked.</p>
+      </> : !matches.length ? <p className="note">Play a match with friends and it shows up here: who wins, who smashes whom, and who owes whom revenge.</p> : <>
         <table className="table">
           <thead><tr><th>Driver</th><th>Wins</th><th className="slim-off">Matches</th><th>Smashes</th><th className="tiny-off">Smashed</th></tr></thead>
           <tbody>{table.map((r, i) => <tr key={r.pid} className={r.pid === me.pid ? 'me' : ''}><td><span className="pos">{i + 1}</span><span className="who"><b>{r.name}</b>{r.pid === me.pid && <small>You</small>}</span></td><td>{r.wins}</td><td className="slim-off">{r.matches}</td><td>{r.smashes}</td><td className="tiny-off">{r.deaths}</td></tr>)}</tbody>
@@ -187,13 +206,13 @@ function Rivals({ me, onBack }: { me: Me; onBack: () => void }) {
 function HowTo({ onBack }: { onBack: () => void }) {
   return (
     <Panel wide title="How to play" onBack={onBack}>
-      <p className="note">Drive into a tiffin to get a weapon, smash your friends, and score more than them before the clock runs out.</p>
+      <p className="note">Drive into a tiffin to get a weapon, then smash your friends. Lift off or steer the other way to end a slide, and use ramps and corners for cover.</p>
       <h2>Set up on one hotspot</h2>
       <ol className="steps">
         <li>One person turns on their phone's hotspot. That phone should host, because messages then travel the shortest way.</li>
         <li>They open this site and tap Host a match.</li>
         <li>Everyone else connects to the hotspot and scans the QR code.</li>
-        <li>Pick the rules and start. Keep the host's screen on the game: if they switch apps, the match pauses.</li>
+        <li>Pick the mode, arena, weapons and twists, then start. Keep the host's screen on the game: if they switch apps, the match pauses.</li>
       </ol>
       <h2>Controls</h2>
       <table className="table keys"><tbody>
@@ -205,6 +224,8 @@ function HowTo({ onBack }: { onBack: () => void }) {
       <ul className="weapons">{(Object.keys(WEAPON) as WeaponId[]).map((w) => <li key={w}><Icon n={w} s={30} /><span><b>{WEAPON[w].name}</b><small>{WEAPON[w].how}</small></span></li>)}</ul>
       <h2>Modes</h2>
       <ul className="weapons">{Object.values(MODE).map((m) => <li key={m.name}><span><b>{m.name}</b><small>{m.how}</small></span></li>)}</ul>
+      <h2>Twists</h2>
+      <ul className="weapons">{Object.values(MODIFIER).map((m) => <li key={m.name}><span><b>{m.name}</b><small>{m.how}</small></span></li>)}</ul>
     </Panel>
   );
 }

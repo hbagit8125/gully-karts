@@ -3,7 +3,9 @@ export const HORNS = ['Beep', 'Bulb horn', 'Lorry tune', 'Cycle bell', 'Temple b
 const CLIP_RATE = 11025;
 
 class Sound {
-  on = true;
+  /** 0 to 1. */
+  volume = 0.7;
+  get on() { return this.volume > 0; }
   private ctx: AudioContext | null = null;
   private out: GainNode | null = null;
   private noise: AudioBuffer | null = null;
@@ -17,13 +19,18 @@ class Sound {
       this.ctx = new C();
       this.out = this.ctx.createGain();
       const squash = this.ctx.createDynamicsCompressor();
-      this.out.gain.value = 0.55;
+      this.out.gain.value = this.level;
       this.out.connect(squash).connect(this.ctx.destination);
       this.noise = this.ctx.createBuffer(1, this.ctx.sampleRate, this.ctx.sampleRate);
       const d = this.noise.getChannelData(0);
       for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     }
     if (this.ctx.state === 'suspended') void this.ctx.resume();
+  }
+  private get level() { return this.volume * 0.8; }
+  setVolume(v: number) {
+    this.volume = v;
+    if (this.out && this.ctx) this.out.gain.setTargetAtTime(this.level, this.ctx.currentTime, 0.03);
   }
   private tone(type: OscillatorType, f0: number, f1: number, at: number, len: number, vol: number) {
     const c = this.ctx!, o = c.createOscillator(), g = c.createGain(), t = c.currentTime + at;
@@ -49,7 +56,7 @@ class Sound {
     s.connect(f).connect(g).connect(this.out!);
     s.start(t, Math.random() * 0.5, len + 0.05);
   }
-  play(kind: 'boom' | 'smash' | 'pick' | 'fire' | 'count' | 'go' | 'tap' | 'win', near = 1, what = '') {
+  play(kind: 'boom' | 'smash' | 'pick' | 'fire' | 'count' | 'go' | 'tap' | 'win' | 'grab' | 'freeze' | 'flag' | 'chain', near = 1, what = '') {
     if (!this.on || !this.ctx || near < 0.04) return;
     const n = near * near;
     if (kind === 'boom') { this.hiss(0, 0.7, 0.9 * n, 1800, 60); this.tone('sine', 120, 34, 0, 0.5, 0.8 * n); }
@@ -58,10 +65,21 @@ class Sound {
     else if (kind === 'fire') {
       if (what === 'rocket') { this.hiss(0, 0.5, 0.45 * n, 900, 5200); this.tone('sawtooth', 300, 900, 0, 0.3, 0.08 * n); }
       else if (what === 'rapid') this.hiss(0, 0.06, 0.5 * n, 6000, 1500);
-      else if (what === 'coconut') this.tone('sine', 220, 520, 0, 0.18, 0.4 * n);
+      else if (what === 'gun') { this.hiss(0, 0.05, 0.22 * n, 3500, 900); this.tone('triangle', 700, 380, 0, 0.05, 0.12 * n); }
+      else if (what === 'gundu') { this.hiss(0, 1.1, 0.7 * n, 500, 2600); this.tone('sawtooth', 90, 190, 0, 0.9, 0.2 * n); }
+      else if (what === 'gola') { this.tone('sine', 900, 1500, 0, 0.14, 0.25 * n); this.hiss(0, 0.2, 0.2 * n, 7000, 4000); }
+      else if (what === 'crow') for (const t of [0, 0.2]) { this.tone('sawtooth', 620, 430, t, 0.15, 0.17 * n); this.hiss(t, 0.14, 0.2 * n, 2600, 900); }
+      else if (what === 'spikes') { this.hiss(0, 0.5, 0.35 * n, 800, 3500); [330, 392, 494].forEach((f, i) => this.tone('square', f, f, i * 0.07, 0.1, 0.1 * n)); }
+      else if (what === 'coconut' || what === 'jack') this.tone('sine', 220, 520, 0, 0.18, 0.4 * n);
       else if (what === 'star') [523, 659, 784, 1047].forEach((f, i) => this.tone('square', f, f, i * 0.07, 0.12, 0.1 * n));
       else this.tone('triangle', 300, 120, 0, 0.16, 0.35 * n);
-    } else if (kind === 'count') this.tone('square', 440, 440, 0, 0.14, 0.14);
+    } else if (kind === 'grab') {
+      if (what === 'key') [392, 523, 659, 784].forEach((f, i) => this.tone('square', f, f, i * 0.09, 0.14, 0.12 * n));
+      else { this.tone('sine', 880, 1320, 0, 0.1, 0.22 * n); this.tone('sine', 1320, 1760, 0.07, 0.1, 0.16 * n); }
+    } else if (kind === 'freeze') { for (let i = 0; i < 5; i++) this.tone('sine', 2400 - i * 260, 2300 - i * 260, i * 0.045, 0.14, 0.13 * n); this.hiss(0, 0.25, 0.3 * n, 8000, 3000); }
+    else if (kind === 'flag') (what === 'scored' ? [523, 659, 784, 1047, 1319] : what === 'taken' ? [784, 622] : [494, 659]).forEach((f, i) => this.tone('triangle', f, f, i * 0.1, 0.16, 0.24));
+    else if (kind === 'chain') [523, 659, 880].forEach((f, i) => this.tone('square', f, f * 1.02, i * 0.07, 0.13, 0.12));
+    else if (kind === 'count') this.tone('square', 440, 440, 0, 0.14, 0.14);
     else if (kind === 'go') { this.tone('square', 880, 880, 0, 0.4, 0.16); this.tone('square', 1108, 1108, 0, 0.4, 0.1); }
     else if (kind === 'win') [523, 659, 784, 1047, 784, 1047].forEach((f, i) => this.tone('triangle', f, f, i * 0.12, 0.2, 0.28));
     else this.tone('triangle', 520, 620, 0, 0.06, 0.12);
@@ -88,11 +106,11 @@ class Sound {
       a.start(); b.start();
       this.engine = { a, b, g, f };
     }
-    const t = this.ctx.currentTime, p = 48 + speed * 5.2, e = this.engine;
+    const t = this.ctx.currentTime, p = 46 + speed * 6.6, e = this.engine;
     e.a.frequency.setTargetAtTime(p, t, 0.06);
     e.b.frequency.setTargetAtTime(p * 0.502, t, 0.06);
-    e.f.frequency.setTargetAtTime(260 + speed * 42, t, 0.06);
-    e.g.gain.setTargetAtTime(0.055 + Math.min(1, speed / 22) * 0.045, t, 0.08);
+    e.f.frequency.setTargetAtTime(240 + speed * 58, t, 0.06);
+    e.g.gain.setTargetAtTime(0.055 + Math.min(1, speed / 15) * 0.045, t, 0.08);
   }
 
   private clip(b64: string, vol: number) {
