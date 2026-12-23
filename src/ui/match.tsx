@@ -45,6 +45,8 @@ export function Match({ game, practice, prefs, setPrefs, onLeave }: { game: Game
   const now = performance.now(), notes = game.chat.filter((n) => now - n.at < 5000);
   const latest = new Map(notes.map((n) => [n.slot, n]));
   const top = h.rows.slice(0, touch ? 3 : 5), mine = h.rows.findIndex((r) => r.slot === st.slot), low = h.hp <= 30 && h.alive;
+  // Only one message holds the middle of the screen at a time.
+  const stopped = st.paused || st.quiet;
   const holder = h.crownBy >= 0 ? (h.crownBy === st.slot ? 'You have the crown' : `${st.players.find((p) => p.slot === h.crownBy)?.name ?? 'Someone'} has the crown`) : h.crownBy === -1 ? 'The crown is free' : '';
   return (
     <div className={`hud${touch ? ' touch' : ''}`}>
@@ -75,9 +77,9 @@ export function Match({ game, practice, prefs, setPrefs, onLeave }: { game: Game
         <ul className="notes" aria-live="polite">{notes.slice(-3).map((n) => <li key={n.id}><b>{st.players.find((p) => p.slot === n.slot)?.name}</b> {n.text}</li>)}</ul>
       </div>
 
-      {h.count > 0 && <div className="mid count"><p className="big" key={h.count}>{h.count}</p><p>{MODE[st.settings!.mode].name} on {ARENA[st.arena!]}{st.rounds > 1 && `, round ${st.round} of ${st.rounds}`}</p></div>}
-      {game.banner && h.alive && <div className="mid did" key={game.banner.id}><p>You smashed <b>{game.banner.name}</b></p><p className="line">{game.banner.line}</p></div>}
-      {!h.alive && h.live && game.death && <div className="mid smashed">
+      {h.count > 0 && !stopped && <div className="mid count"><p className="big" key={h.count}>{h.count}</p><p>{MODE[st.settings!.mode].name} on {ARENA[st.arena!]}{st.rounds > 1 && `, round ${st.round} of ${st.rounds}`}</p></div>}
+      {game.banner && h.alive && !stopped && <div className="mid did" key={game.banner.id}><p>You smashed <b>{game.banner.name}</b></p><p className="line">{game.banner.line}</p></div>}
+      {!h.alive && h.live && game.death && !stopped && <div className="mid smashed">
         {game.death.why === 'smashed' ? <>
           <Face src={c.media.get(game.death.slot)?.face} slot={game.death.slot} size={76} />
           <div><p>Smashed by <b>{game.death.name}</b></p><p className="line">{game.death.line}</p><p>Back in {h.respawn}</p></div>
