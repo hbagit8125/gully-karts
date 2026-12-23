@@ -33,8 +33,9 @@ const TURN = 2.7;
 /** How quickly the turn builds up and lets go. */
 const TURN_IN = 14;
 /** The drift key: turns this much tighter, and lets the back wheels go. */
-const DRIFT_TURN = 1.28;
-const DRIFT_GRIP = 0.2;
+const DRIFT_TURN = 1.12;
+const DRIFT_GRIP = 0.27;
+const DRIFT_KEEP = 0.75;
 /** Slide this long with the drift key and letting go gives a push. */
 export const DRIFT_CHARGE = 0.8;
 /** Drops smaller than this per tick keep the wheels on the ground. */
@@ -79,10 +80,13 @@ export function stepKart(b: KartBody, input: Input, a: Arena, h: Handling, pace:
     if (v > 1.5) f -= Math.sign(f) * h.gravity * 0.42 * Math.max(-0.5, Math.min(0.5, b.vy / v)) * dt;
     // Small turns grip. Holding a hard turn at speed loosens the back wheels, which is what makes a slide.
     const k = Math.min(1, Math.abs(b.spin) / TURN) * Math.min(1, v / normal);
-    const keep = Math.exp(-h.grip * (drifting ? DRIFT_GRIP : 1 - 0.66 * k * k) * dt), was = Math.abs(s);
+    const keep = Math.exp(-h.grip * (drifting ? DRIFT_GRIP : 1 - 0.71 * k * k) * dt), was = Math.abs(s);
     s *= keep;
     // Tyres turn part of what a slide loses into going forward, so corners don't kill your speed.
-    if (gas > 0 && f > 0 && f < top) f = Math.min(top, f + (was - Math.abs(s)) * 0.3);
+    if (gas > 0 && f > 0 && f < top) f = Math.min(top, f + (was - Math.abs(s)) * (drifting ? DRIFT_KEEP : 0.3));
+    // But going sideways is never a way to go faster.
+    const over = Math.hypot(f, s) - top;
+    if (over > 0 && f > 0) f -= Math.min(over, 45 * dt);
   }
   if (drifting && Math.abs(s) > 1.5) b.drift = Math.min(2, b.drift + dt);
   else if (b.drift > 0) {

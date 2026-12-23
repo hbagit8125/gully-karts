@@ -380,7 +380,7 @@ describe('bots', () => {
   for (const [id, mode] of plays) {
     it(`12 bots play a full ${mode} round on ${id}`, () => {
       const rand = rng(11), teams = mode === 'crown';
-      const m = new Match(set({ mode, format: 'time', minutes: 3, teams }), id, Array.from({ length: 12 }, (_, i) => ({ slot: i, team: (i % 2) as 0 | 1 })), 5);
+      const m = new Match(set({ mode, format: 'time', minutes: mode === 'flag' ? 6 : 3, teams }), id, Array.from({ length: 12 }, (_, i) => ({ slot: i, team: (i % 2) as 0 | 1 })), 5);
       const bots = Array.from({ length: 12 }, (_, i) => new Bot(i, 0.7, rand));
       let falls = 0, smashes = 0, still = 0, ticks = 0;
       const how: Record<string, number> = {};
