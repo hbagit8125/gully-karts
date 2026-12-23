@@ -8,14 +8,14 @@ import { Face, IconButton, Panel } from './parts';
 import { QUICK, type Prefs } from './store';
 import { ARENA, clock, MODE, place, times, WEAPON } from './words';
 
-export function Match({ game, practice, prefs, setPrefs, onLeave }: { game: Game; practice: boolean; prefs: Prefs; setPrefs: (p: Prefs) => void; onLeave: () => void }) {
+export function Match({ game, practice, asking, prefs, setPrefs, onLeave }: { game: Game; practice: boolean; /** The "Leave the room?" question is open on top. */ asking: boolean; prefs: Prefs; setPrefs: (p: Prefs) => void; onLeave: () => void }) {
   const c = game.room!.client, st = c.state, h = game.hud, me = st.players.find((p) => p.slot === st.slot);
   const [menu, setMenu] = useState(false), [talk, setTalk] = useState(false);
   const mirror = useRef<HTMLDivElement>(null), bubbles = useRef<HTMLDivElement>(null);
   const playing = (st.phase === 'playing' || st.phase === 'countdown') && !st.results;
   const team = st.settings?.mode === 'team', touch = game.controls.touch.used;
 
-  useEffect(() => { game.controls.active = playing && !menu && !talk && !st.paused; if (!game.controls.active) game.controls.clear(); return () => { game.controls.active = false; }; }, [game, playing, menu, talk, st.paused]);
+  useEffect(() => { game.controls.active = playing && !menu && !talk && !asking && !st.paused; if (!game.controls.active) game.controls.clear(); return () => { game.controls.active = false; }; }, [game, playing, menu, talk, asking, st.paused]);
   useEffect(() => {
     game.controls.onKey = (k) => {
       if (k === 'horn') c.send({ t: 'horn' });

@@ -244,11 +244,12 @@ fieldset:disabled .chip[aria-pressed='false'] { opacity: .6; }
   #ui > .panel:not(.wide) { top: 36svh; } .veil .table .face { display: none; } .table td:first-child { gap: 6px; } .slim-off { display: none; } .table th, .table td { padding-inline: 4px; } .table th:not(:first-child) { width: 66px; }
   .board { width: 150px; } .feed li, .notes li { max-width: calc(100vw - 196px); }
   .panel-head, .panel-body, .panel-foot { padding-inline: 18px; }
+  .hud:has(.count .big) .teams { visibility: hidden; } /* 0 and 0 anyway, and the countdown needs the room */
   .hud .tc { top: calc(var(--safe-t) + 54px); } .hud .tl { top: calc(var(--safe-t) + 214px); } .steer { width: 56%; } .feed { margin-top: 200px; } .health { bottom: calc(var(--safe-b) + 146px); width: 52vw; } .mirror { width: 60vw; }
 }
 @media (max-width: 360px) {
   .tiny-off { display: none; }
-  .tabs button { padding: 0 4px; font-size: 15px; } .tabs { justify-content: space-between; }
+  .tabs button { min-width: 48px; padding: 0 4px; font-size: 15px; } .tabs { justify-content: space-between; }
   .pedals { grid-template-columns: 50px 90px; grid-template-rows: 50px 50px; gap: 8px 10px; } .pedal { width: 50px; height: 50px; } .fire { width: 90px; height: 90px; }
   .stick { width: 120px; margin-left: -60px; left: calc(var(--safe-l) + 60px); } .stick i { left: 33px; }
 }

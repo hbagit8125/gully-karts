@@ -98,15 +98,15 @@ export function App() {
 
   if (room && state?.status !== 'closed') {
     const others = state!.players.filter((p) => !p.bot).length - 1;
-    const view = inMatch ? <Match game={g} practice={practice} prefs={prefs} setPrefs={setPrefs} onLeave={leave} />
+    const view = inMatch ? <Match game={g} practice={practice} asking={asking} prefs={prefs} setPrefs={setPrefs} onLeave={leave} />
       : editing ? <Garage me={me} onChange={setMe} onBack={() => { setEditing(false); const m = named(); room.client.hello(m, m.key); room.client.send({ t: 'media', face: m.face, horn: m.hornClip }); }} />
         : <Lobby game={g} practice={practice} onLeave={leave} onGarage={() => setEditing(true)} />;
     return <>
       {view}
-      {asking && <div className="veil"><Panel title="Leave the room?" foot={<>
-        <button type="button" className="btn quiet" onClick={leave}>{room.host && others > 0 ? 'Close the room' : 'Leave'}</button>
+      {asking && <div className="veil" onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setAsking(false); } }}><Panel title="Leave the room?" foot={<>
+        <button type="button" className="btn quiet" onClick={leave}>{room.host && !practice ? 'Close the room' : 'Leave'}</button>
         <button type="button" className="btn main" autoFocus onClick={() => setAsking(false)}>Stay</button>
-      </>}><p className="note">{room.host && others > 0 ? `You are the host, so this ends the game for ${others === 1 ? 'your friend' : `all ${others} friends`} too.` : practice ? 'The match will end.' : 'You can come back with the same code.'}</p></Panel></div>}
+      </>}><p className="note">{room.host && others > 0 ? `You are the host, so this ends the game for ${others === 1 ? 'your friend' : `all ${others} friends`} too.` : practice ? 'The match will end.' : room.host ? 'This closes the room, and its code stops working.' : 'You can come back with the same code.'}</p></Panel></div>}
     </>;
   }
   const home = () => { setScreen('home'); setTrouble(null); if (location.hash) history.replaceState(null, '', location.pathname); };
