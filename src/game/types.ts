@@ -67,7 +67,7 @@ export interface Kart extends KartBody {
   blades: number;
   /** Seconds left inside a block of ice. */
   frozen: number;
-  /** Seconds left as the road titan. */
+  /** Seconds left as the titan. */
   titan: number;
   /** How long fire has been held for a weapon that is thrown further the longer you hold. */
   charge: number;

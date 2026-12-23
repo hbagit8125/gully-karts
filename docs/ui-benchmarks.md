@@ -1,25 +1,27 @@
 # UI benchmarks
 
-Checked again on 23 December 2026, after the bigger maps, new modes, garage, options and stats, at 320, 390, 768, 844 (sideways phone), 1280 and 2560 px wide.
+Checked on 24 December 2026, after the revamp, at 320, 390, 768, 844 (sideways phone), 1280 and 2560 px wide.
+
+The design: white slabs with one cut corner, a strip of light on whatever is picked, one ink hue and one accent, signal orange. During a match, dark plates sit in the corners and the middle stays clear.
 
 | # | Rule | State | How |
 | --- | --- | --- | --- |
-| 1 | Fewer alignment lines | Met | One left edge per panel; two in the room and on the practice screen from 760 px |
+| 1 | Fewer alignment lines | Met | Every slab, the logo and the home cards start at the same left edge, at 2560 px too |
 | 2 | Meta tags + preview image | Met | `index.html`, `public/preview.jpg` |
-| 3 | 24 fps or more | Check on phones | Menus animate only transform and opacity; the 3D view lowers sharpness when slow. 12 karts with the mirror on draw 140,000 to 280,000 triangles a frame. Options has a 30-a-second setting |
-| 4 | All shades the same hue | Met | Every neutral is hue 286 to 290 |
-| 5 | Buttons on one line | Met | `white-space: nowrap` |
-| 6 | Eased gradients | Met | Home screen uses 7 to 8 stops |
+| 3 | 24 fps or more | Check on real devices | Menus animate only transform and opacity. 12 karts draw 205,000 to 305,000 triangles a frame with moving shadows, and the game lowers sharpness by itself when slow. Every shader is built during the countdown, so no first shot freezes the picture |
+| 4 | All shades the same hue | Met | Every neutral is hue 226 |
+| 5 | Buttons on one line | Met | `white-space: nowrap`. Cards that hold a name and a description use two lines on purpose |
+| 6 | Eased gradients | Not used | Text sits on solid slabs, never on a gradient |
 | 7 | Slashed zeros in code | Met | `.num-code`; room codes also skip I, L and O |
-| 8 | Fade overlaps as a group | Met | Banners fade as one box, and only one message shows in the middle at a time |
-| 9 | Highlights stick out | Met | Picked chips are solid, toggles also get a tick, the picked arena gets a gold frame and a gold name |
+| 8 | Fade overlaps as a group | Met | Messages fade as one box, and only one shows at a time |
+| 9 | Highlights stick out | Met | A picked card is solid ink with an orange strip. Switches also say On or Off |
 | 10 | Use my design system | No system exists for this game | Tokens live at the top of `src/ui/style.css` |
-| 11 | Keep the focus ring | Met | `:focus-visible` everywhere. Tab then Enter or Space presses a button during a match; after a mouse click Space still fires |
-| 12 | Nothing scrolls sideways | Met | Tested at every width, also inside panels: result tables, Rivalries and garage tabs fit at 320 with long names |
-| 13 | No thin small text | Met | Smallest text is 14 px at weight 500. Smash lines drop to 22 px on upright phones so long ones fit without broken words |
-| 14 | Urgency in words | Met | "10 seconds left", "Extra time 0:28", "Low health, 24", "One hit and you are out", team names beside team colours |
+| 11 | Keep the focus ring | Met | `:focus-visible` everywhere, white on the dark plates. After a mouse click Space still fires |
+| 12 | Nothing scrolls sideways | Met | Tested at every width, also inside slabs |
+| 13 | No thin small text | Met | Smallest text is 14 px at weight 500 |
+| 14 | Urgency in words | Met | "10 seconds left", "Extra time 0:28", "Low health", "One hit and out", "Back in 2", team names beside team colours |
 | 15 | Full screens in svh | Met | No `vh` |
-| 16 | Tint shadows on color | Met | Plum shadows, under the karts too |
+| 16 | Tint shadows on color | Met | Ink-blue shadows under slabs and karts |
 | 17 | Hang the quote marks | Not used | No large quotes |
 
-Also held: tap targets are at least 44 px (tabs 48 px at 320), Back asks before leaving a room, and `prefers-reduced-motion` turns animation off.
+Also held: tap targets are at least 44 px, Back asks before leaving a room, and `prefers-reduced-motion` turns animation off.

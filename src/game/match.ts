@@ -74,7 +74,7 @@ export class Match {
     this.handling = handlingFor(settings.modifiers);
     this.rand = rng(seed);
     this.timeLeft = (settings.format === 'score' ? LONGEST_MINUTES : settings.minutes) * 60;
-    // The road titan mode has no weapons at all, and with every weapon switched off there is nothing to pick up.
+    // The titan mode has no weapons at all, and with every weapon switched off there is nothing to pick up.
     const empty = settings.mode === 'titan' || (settings.mode !== 'ladder' && !settings.weapons.length);
     this.crates = this.arena.crates.map((c) => ({ ...c, wait: empty ? 1e9 : 0 }));
     if (settings.mode === 'crown') this.crown = { ...this.arena.crown, holder: -1 };
