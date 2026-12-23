@@ -19,6 +19,9 @@ class Sim {
   host = new HostSession({ code: 'TESTS', now: this.now, rand: this.rand });
   clients: Client[] = [];
   drivers: Bot[] = [];
+  /** A phone that draws slowly: it only gets a turn every so many ticks. */
+  slow = new Map<Client, number>();
+  private n = 0;
 
   join(name: string, w: Weather, admin = false, key = `k-${name}`, pid = `p-${name}`) {
     const [mine, theirs] = pair(w);
@@ -35,7 +38,8 @@ class Sim {
       this.jobs = this.jobs.filter((j) => j.at > this.t);
       for (const j of due) j.f();
       this.host.update();
-      for (const c of this.clients) c.update(() => {
+      this.n++;
+      for (const c of this.clients) if (this.n % (this.slow.get(c) ?? 1) === 0) c.update(() => {
         const s = c.state.slot;
         if (!this.host.match || s < 0 || this.host.phase !== 'playing') return NO_INPUT;
         return (this.drivers[s] ??= new Bot(s, 0.8, this.rand)).input(this.host.match);
@@ -50,6 +54,20 @@ const pct = (a: number[], p: number) => a.slice().sort((x, y) => x - y)[Math.flo
 it('controls survive the trip and repeat recent ones in case of loss', () => {
   const list = [{ steer: -1, throttle: 1, fire: true }, { steer: 0.5, throttle: -1, fire: false }, { steer: 0, throttle: 0, fire: true }].map(roundInput);
   expect(decodeInputs(encodeInputs(9, list))).toEqual(list.map((input, i) => ({ seq: 7 + i, input })));
+});
+
+for (const fps of [30, 20, 15]) it(`a phone drawing ${fps} frames a second still drives without being pulled back`, () => {
+  const s = new Sim();
+  s.join('Host', s.weather(0, 0, 0), true);
+  const c = s.join('Slow', s.weather(2, 6, 0.005));
+  s.slow.set(c, 60 / fps);
+  s.run(300);
+  s.clients[0].send({ t: 'start' });
+  s.run(8000);
+  const fixes: number[] = [];
+  s.run(60_000, () => { if (c.frame()) fixes.push(c.lastFix); });
+  console.log(`${fps} fps: own-kart correction p50 ${pct(fixes, 0.5).toFixed(3)} p95 ${pct(fixes, 0.95).toFixed(3)} m`);
+  expect(pct(fixes, 0.95)).toBeLessThan(0.1);
 });
 
 describe('12 phones on one hotspot', () => {

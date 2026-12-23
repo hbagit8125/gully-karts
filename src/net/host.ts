@@ -18,6 +18,8 @@ interface Player extends RoomPlayer {
   face: string;
   hornClip: string;
   queue: { seq: number; input: Input }[];
+  /** How many controls to keep in hand, in ticks, and when the last batch came. A phone that draws slowly sends them in bursts. */
+  keep: number; batchAt: number;
   seq: number;
   last: Input;
   starved: number;
@@ -160,7 +162,7 @@ export class HostSession {
     for (const o of this.players.values()) count[o.team]++;
     const p: Player = {
       ...profile, slot, bot, team: count[1] < count[0] ? 1 : 0, admin: false, away: false, watching: false, ping: bot ? 0 : -1, points: 0, streak: 0, revenge: 0,
-      link: null, key: '', local: false, face: '', hornClip: '', queue: [], seq: 0, last: NO_INPUT, starved: 0, owed: 0, spare: 0, chatAt: 0, driver: null, leftAt: 0, heardAt: this.now(),
+      link: null, key: '', local: false, face: '', hornClip: '', queue: [], keep: 2, batchAt: 0, seq: 0, last: NO_INPUT, starved: 0, owed: 0, spare: 0, chatAt: 0, driver: null, leftAt: 0, heardAt: this.now(),
     };
     if (bot) p.driver = new Bot(slot, 0.45 + this.rand() * 0.45, this.rand);
     this.players.set(slot, p);
@@ -429,6 +431,9 @@ export class HostSession {
   }
 
   private queueInputs(p: Player, data: Uint8Array) {
+    const now = this.now(), gap = (now - p.batchAt) / 1000 / DT;
+    p.batchAt = now;
+    if (gap < 12) p.keep = Math.max(2, Math.min(8, gap), p.keep - 0.01);
     for (const i of decodeInputs(data)) {
       if (i.seq <= p.seq || p.queue.some((q) => q.seq === i.seq)) continue;
       p.queue.push(i);
@@ -443,16 +448,17 @@ export class HostSession {
    */
   private take(p: Player): Input[] {
     const out: Input[] = [];
-    while (p.owed > 0 && p.queue.length > 2) { p.seq = p.queue.shift()!.seq; p.owed--; }
+    while (p.owed > 0 && p.queue.length > p.keep) { p.seq = p.queue.shift()!.seq; p.owed--; }
     const next = () => { const q = p.queue.shift()!; p.seq = q.seq; p.last = q.input; p.starved = 0; out.push(q.input); };
     if (p.queue.length) {
       next();
       p.spare = Math.min(4, p.spare + 0.02);
-      if (p.queue.length > 6 && p.spare >= 1) { p.spare--; next(); }
-      while (p.queue.length > 10) p.seq = p.queue.shift()!.seq;
+      if (p.queue.length > p.keep + 4 && p.spare >= 1) { p.spare--; next(); }
+      while (p.queue.length > p.keep + 8) p.seq = p.queue.shift()!.seq;
     } else if (p.link) {
       p.starved++;
       p.owed = Math.min(p.owed + 1, 20);
+      p.keep = Math.min(8, p.keep + 0.25);
       out.push(p.starved < 20 ? p.last : NO_INPUT);
     }
     return out;

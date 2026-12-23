@@ -99,10 +99,10 @@ export function Lobby({ game, practice, onLeave, onGarage }: { game: Game; pract
   const lan = st.code === 'LAN', open = Math.max(0, s.maxPlayers - st.players.length), rule = MODES[s.mode], any = rule.pickWeapons;
   return (
     <>
-      <Panel wide={!practice} title={practice ? 'Practice' : lan ? 'Laptop room' : `Room ${st.code}`} onBack={onLeave}
+      <Panel wide title={practice ? 'Practice' : lan ? 'Laptop room' : `Room ${st.code}`} onBack={onLeave}
         foot={admin ? <button type="button" className="btn main" onClick={() => client.send({ t: 'start' })}>{s.rounds > 1 ? 'Start the tournament' : 'Start the match'}</button> : <p className="note wait" aria-live="polite">{st.quiet ? 'No signal from the host. Trying again' : `Waiting for ${st.players.find((p) => p.admin)?.name ?? 'the host'} to start`}</p>}>
         <div className={`lobby${practice ? ' solo' : ''}`}>
-          {practice ? <div className="row"><button type="button" className="btn quiet" onClick={onGarage}>Edit your kart</button></div> : <div>
+          {!practice && <div>
             {admin && <Invite code={st.code} />}
             <h2>Players, {st.players.length} of {s.maxPlayers}</h2>
             <ul className="players">
@@ -126,6 +126,7 @@ export function Lobby({ game, practice, onLeave, onGarage }: { game: Game; pract
               <ChatBox game={game} label="Message the room" />
           </div>}
           <div className="rules">
+            {practice && <button type="button" className="btn quiet" onClick={onGarage}>Edit your kart</button>}
             <Pick label="House rules" value={[...READY_RULES, ...rules].find(same)?.name ?? ''} disabled={!admin} options={[...READY_RULES, ...rules].map((r) => ({ v: r.name, name: r.name }))}
               onPick={(n) => { const r = [...rules, ...READY_RULES].find((x) => x.name === n)!; set({ ...r.settings, maxPlayers: s.maxPlayers, bots: s.bots }); }} />
             <Pick label="Mode" note={`${modeName(s.mode, s.teams)}. ${MODE[s.mode].how}.`} value={s.mode} disabled={!admin} options={MODE_IDS.map((v) => ({ v, name: MODE[v].name }))} onPick={(mode) => set({ mode })} />
@@ -150,14 +151,14 @@ export function Lobby({ game, practice, onLeave, onGarage }: { game: Game; pract
               <Pick label="Rounds" value={s.rounds} disabled={!admin} options={[1, 3, 5].map((v) => ({ v, name: v === 1 ? '1' : `${v}, tournament` }))} onPick={(rounds) => set({ rounds })} />
               {!practice && <Pick label="Watching" value={s.watch ? 1 : 0} disabled={!admin} options={[{ v: 1, name: 'Allowed' }, { v: 0, name: 'Everyone plays' }]} onPick={(v) => set({ watch: v === 1 })} />}
             </div>
-            {any ? <>
+            {any ? <div className="stack">
               <Toggles label={`Weapons, ${s.weapons.length ? `${s.weapons.length} of ${ALL_WEAPONS.length}` : 'none, so only shoving counts'}`} values={s.weapons} disabled={!admin} options={ALL_WEAPONS.map((v) => ({ v, name: WEAPON[v].name, icon: v }))} onChange={(weapons) => set({ weapons })} />
               {admin && <div className="row">
                 <button type="button" className="btn quiet slim" onClick={() => set({ weapons: [...ALL_WEAPONS] })}>All on</button>
                 <button type="button" className="btn quiet slim" onClick={() => set({ weapons: [] })}>All off</button>
                 <button type="button" className="btn quiet slim" onClick={() => { const w = ALL_WEAPONS.filter(() => Math.random() < 0.45); set({ weapons: w.length ? w : ['rocket'] }); }}>Shuffle</button>
               </div>}
-            </> : <p className="note">{s.mode === 'ladder' ? 'Everyone gets the same weapons in the same order.' : 'There are no weapons in this mode, only the roller.'}</p>}
+            </div> : <p className="note">{s.mode === 'ladder' ? 'Every tiffin gives you the weapon for your step. Everyone climbs the same steps.' : 'There are no weapons in this mode, only the roller.'}</p>}
             <Toggles label="Twists" note={s.modifiers.map((m) => `${MODIFIER[m].name}: ${MODIFIER[m].how.toLowerCase()}`).join('. ')} values={s.modifiers} disabled={!admin} options={ALL_MODIFIERS.map((v) => ({ v, name: MODIFIER[v].name }))} onChange={(_, m) => set({ modifiers: toggleTwist(s.modifiers, m) })} />
             {admin && (naming === null
               ? <button type="button" className="btn quiet" onClick={() => setNaming('')}>Save these as house rules</button>

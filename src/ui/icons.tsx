@@ -7,6 +7,7 @@ const P: Record<string, React.ReactNode> = {
   mine: <><circle cx="12" cy="12" r="5" fill="currentColor" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2.200 2.200M16.800 16.800 19 19M19 5l-2.200 2.200M7.200 16.800 5 19" /></>,
   fake: <><path d="M7 7h10v13H7zM5.500 5v13M18.500 5v13M5.500 5h13" /><path d="M7 11.300h10M7 15.600h10" /><path d="m10 2 4 0" strokeWidth="3" /></>,
   star: <path d="m12 2.500 2.900 6.100 6.600.9-4.800 4.600 1.200 6.600L12 17.500l-5.900 3.200 1.200-6.600L2.500 9.500l6.600-.9z" fill="currentColor" />,
+  unstar: <path d="m12 2.500 2.900 6.100 6.600.9-4.800 4.600 1.200 6.600L12 17.500l-5.900 3.200 1.200-6.600L2.500 9.500l6.600-.9z" />,
   gun: <><path d="M12 21v-7M12 14 6.500 5M12 14l5.500-9" strokeWidth="2.800" /><path d="M6.500 5c3 4 8 4 11 0" /><circle cx="12" cy="7.600" r="1.900" fill="currentColor" stroke="none" /></>,
   gundu: <><circle cx="11" cy="14" r="7" fill="currentColor" /><path d="M15.500 8.500 18 6M18 6c.5-2 1.500-2.500 3-3M18.500 9l2 1M15 4.500l-.5-2" /></>,
   jack: <><path d="M12 5.500c4 0 6.500 3.300 6.500 7.500S16 21 12 21s-6.500-3.800-6.500-8S8 5.500 12 5.500z" fill="currentColor" /><path d="M12 5.500V2.500M10 2.500h4" /><g stroke="var(--ink)" strokeWidth="1.500"><path d="m8.500 11 1.200 1.200M14.500 11l-1.200 1.200M8.800 16l1.200-1.200M14.800 16l-1.200-1.200M12 8.300v1.500M12 17.300v1.500" /></g></>,

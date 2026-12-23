@@ -71,6 +71,7 @@ export class Client {
   private offset: number | null = null;
   private lastSample = 0;
   private acc = 0;
+  private unsent = 0;
   private lastNow: number;
   private heardAt: number;
   private lastPing = 0;
@@ -191,7 +192,8 @@ export class Client {
       if (this.recent.length > INPUT_HISTORY) this.recent.shift();
       if (this.pending.length > 90) this.pending.shift();
       if (this.body && this.arena && latest?.live) stepKart(this.body, input, this.arena, this.handling, pace, DT);
-      if (this.seq % 2 === 0) { this.link.fast(encodeInputs(this.seq, this.recent)); sent = true; }
+      // Two controls or more to a message. A phone that draws slowly has more to send each time.
+      if (++this.unsent >= INPUT_HISTORY || (this.unsent >= 2 && this.acc < DT)) { this.link.fast(encodeInputs(this.seq, this.recent)); this.unsent = 0; sent = true; }
     }
     if (sent) { const e = Math.exp(-gap * 12); this.err.x *= e; this.err.y *= e; this.err.z *= e; this.err.yaw *= e; }
     const t = this.playTick();

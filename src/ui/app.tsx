@@ -84,8 +84,8 @@ export function App() {
   const inMatch = !!state && state.phase !== 'lobby' && !!state.arena;
   useEffect(() => {
     const wide = innerWidth > innerHeight;
-    g.frame = room || screen === 'join' || screen === 'rivals' || screen === 'how' || screen === 'options' ? { side: wide ? 0.3 : 0, lift: wide ? 0 : -0.3, close: 1.2 }
-      : screen === 'garage' ? { side: wide ? 0.24 : 0, lift: wide ? 0 : -0.3, close: 0.92 } : { side: wide ? 0.2 : 0, lift: wide ? 0.04 : -0.2, close: wide ? 1 : 1.25 };
+    g.frame = room || screen === 'join' || screen === 'rivals' || screen === 'how' || screen === 'options' ? { side: wide ? 0.3 : 0, lift: wide ? 0 : -0.31, close: wide ? 1.2 : 1.6 }
+      : screen === 'garage' ? { side: wide ? 0.24 : 0, lift: wide ? 0 : -0.31, close: wide ? 0.92 : 1.5 } : { side: wide ? 0.2 : 0, lift: wide ? 0.04 : -0.1, close: wide ? 1 : 1.5 };
   });
 
   const named = (): Me => { const m = { ...me, name: me.name.trim() || 'Driver', lines: me.lines.filter((l) => l.trim()) }; g.me = m; return m; };
@@ -186,10 +186,10 @@ function Rivals({ me, onBack }: { me: Me; onBack: () => void }) {
         <div className="level"><b>Level {l.level}</b><div className="bar" role="progressbar" aria-label="Progress to the next level" aria-valuemin={0} aria-valuemax={l.need} aria-valuenow={l.have}><i style={{ transform: `scaleX(${l.have / l.need})` }} /></div><small>{l.need - l.have} points to level {l.level + 1}</small></div>
         <dl className="stats tiles">
           {tile(mine.matches, 'Matches')}{tile(mine.wins, 'Wins')}{tile(mine.smashes, 'Smashes')}{tile(mine.deaths, 'Times smashed')}
-          {tile(mine.deaths ? (mine.smashes / mine.deaths).toFixed(2) : mine.smashes, 'Smashes for each time smashed')}{tile(mine.revenge, 'Revenge smashes')}{tile(mine.streak, 'Best run')}
+          {tile(mine.deaths ? (mine.smashes / mine.deaths).toFixed(2) : mine.smashes, 'Smash ratio')}{tile(mine.revenge, 'Revenge smashes')}{tile(mine.streak, 'Best run')}
         </dl>
         <h2>Badges, {BADGES.filter((b) => b.got(mine)).length} of {BADGES.length}</h2>
-        <ul className="badges">{BADGES.map((b) => <li key={b.name} className={b.got(mine) ? 'got' : ''}><Icon n={b.got(mine) ? 'star' : 'eye'} s={24} /><span><b>{b.name}</b><small>{b.got(mine) ? 'Done' : b.how}</small></span></li>)}</ul>
+        <ul className="badges">{BADGES.map((b) => <li key={b.name} className={b.got(mine) ? 'got' : ''}><Icon n={b.got(mine) ? 'star' : 'unstar'} s={24} /><span><b>{b.name}</b><small>{b.got(mine) ? `Done. ${b.how}` : b.how}</small></span></li>)}</ul>
         <p className="note">Matches against bots count here. Everything stays on this phone, and nothing in the garage is locked.</p>
       </> : !matches.length ? <p className="note">Play a match with friends and it shows up here: who wins, who smashes whom, and who owes whom revenge.</p> : <>
         <table className="table">
