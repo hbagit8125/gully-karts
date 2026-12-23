@@ -506,7 +506,7 @@ function seeThrough(m: THREE.MeshLambertMaterial) {
     s.uniforms.fading = fading;
     s.fragmentShader = `uniform float fading;\n${s.fragmentShader}`;
     s.fragmentShader = s.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
-      float near = smoothstep(2.5, 6.5, 1. / gl_FragCoord.w);
+      float near = smoothstep(1.4, 3.6, 1. / gl_FragCoord.w);
       if (fading > .5 && near < fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(.06711056, .00583715))))) discard;`);
   };
   return m;
