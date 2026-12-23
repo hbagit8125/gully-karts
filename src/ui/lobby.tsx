@@ -19,6 +19,19 @@ export function ChatBox({ game, label, focus }: { game: Game; label: string; foc
   );
 }
 
+/** The laptop page is plain http, where browsers have no clipboard, so fall back to the older way. */
+async function copy(text: string): Promise<boolean> {
+  try { await navigator.clipboard.writeText(text); return true; } catch { /* try the older way */ }
+  const t = document.createElement('textarea');
+  t.value = text;
+  t.style.cssText = 'position:fixed;opacity:0;font-size:16px';
+  document.body.append(t);
+  t.select();
+  const ok = document.execCommand('copy');
+  t.remove();
+  return ok;
+}
+
 function Invite({ code }: { code: string }) {
   const [url, setUrl] = useState(''), [qr, setQr] = useState(''), [copied, setCopied] = useState(false);
   const lan = code === 'LAN';
@@ -38,8 +51,9 @@ function Invite({ code }: { code: string }) {
           <li>Friends connect to your hotspot</li>
           <li>They scan this with their camera</li>
         </ol>
+        {lan && <p className="note address">{url}</p>}
         {!lan && <p className="room-code"><span>Room</span> <b className="num-code">{code}</b></p>}
-        <button type="button" className="btn" onClick={() => { navigator.clipboard?.writeText(url).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1800); }).catch(() => {}); }}>{copied ? 'Copied' : 'Copy link'}</button>
+        <button type="button" className="btn" onClick={async () => { if (await copy(url)) { setCopied(true); setTimeout(() => setCopied(false), 1800); } }}>{copied ? 'Copied' : 'Copy link'}</button>
       </div>
     </div>
   );

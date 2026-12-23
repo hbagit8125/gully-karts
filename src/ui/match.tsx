@@ -55,7 +55,7 @@ export function Match({ game, practice, prefs, setPrefs, onLeave }: { game: Game
       <div className="tl">
         {team && <p className="teams"><b className="t0">{TEAM_NAMES[0]} {h.teams[0]}</b><b className="t1">{TEAM_NAMES[1]} {h.teams[1]}</b></p>}
         <ol className="board">
-          {top.map((r, i) => <li key={r.slot} className={r.slot === st.slot ? 'me' : ''}><span>{i + 1}</span><b>{r.name}</b>{r.crown && <Icon n="crown" s={16} />}<i>{r.score}</i></li>)}
+          {top.map((r, i) => <li key={r.slot} className={r.slot === st.slot ? 'me' : ''}><span>{i + 1}</span><b>{r.name}</b>{r.away && <small>away</small>}{r.crown && <Icon n="crown" s={16} />}<i>{r.score}</i></li>)}
           {mine >= top.length && <li className="me"><span>{mine + 1}</span><b>{h.rows[mine].name}</b><i>{h.rows[mine].score}</i></li>}
         </ol>
       </div>

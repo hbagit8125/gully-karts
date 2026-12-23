@@ -132,6 +132,7 @@ fieldset:disabled .chip[aria-pressed='false'] { opacity: .6; }
 .invite { display: flex; flex-wrap: wrap; align-items: center; gap: 18px; }
 .invite img { border-radius: 10px; background: #fff; }
 .invite ol { display: grid; gap: 4px; margin-bottom: 8px; font-weight: 650; }
+.address { margin-bottom: 10px; color: var(--text); font-weight: 700; overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; }
 .room-code { margin-bottom: 10px; color: var(--dim); }
 .room-code b { font-size: 34px; line-height: 1.1; color: var(--gold); font-weight: 800; vertical-align: -5px; margin-left: 6px; }
 .players { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px 14px; }
@@ -183,6 +184,7 @@ small.t0 { background: var(--peacock); } small.t1 { background: var(--chilli); }
 .board li { display: flex; align-items: center; gap: 8px; padding: 3px 12px; font-size: 15px; font-weight: 600; }
 .board span { width: 1.1em; color: var(--dim); }
 .board b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 650; }
+.board small { font-size: 14px; } .board .me small { color: var(--ink); }
 .board i { font-style: normal; font-weight: 800; }
 .board .me { background: var(--gold); color: var(--ink); } .board .me span { color: var(--ink); } .board .me b { font-weight: 800; }
 .teams { display: flex; gap: 6px; font-size: 15px; } .teams b { padding: 3px 12px; border-radius: 8px; color: #fff; white-space: nowrap; }

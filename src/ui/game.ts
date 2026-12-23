@@ -13,7 +13,7 @@ export interface Banner { id: number; slot: number; name: string; line: string }
 export interface Death { why: 'fall' | 'own' | 'smashed'; slot: number; name: string; line: string }
 export interface Hud {
   hp: number; alive: boolean; weapon: WeaponId | null; ammo: number; timeLeft: number; live: boolean; rank: number;
-  rows: { slot: number; name: string; score: number; team: 0 | 1; crown: boolean }[];
+  rows: { slot: number; name: string; score: number; team: 0 | 1; crown: boolean; away: boolean }[];
   teams: [number, number];
   ping: number; count: number; respawn: number; crownBy: number; fps: number;
 }
@@ -172,7 +172,7 @@ export class Game {
     const c = this.room!.client, s = c.state, me = f.karts.find((k) => k.slot === s.slot);
     const rows = f.karts.map((k) => {
       const p = s.players.find((x) => x.slot === k.slot);
-      return { slot: k.slot, name: p?.name ?? '', score: k.score, team: p?.team ?? (0 as const), crown: f.crown?.holder === k.slot };
+      return { slot: k.slot, name: p?.name ?? '', score: k.score, team: p?.team ?? (0 as const), crown: f.crown?.holder === k.slot, away: p?.away ?? false };
     }).sort((a, b) => b.score - a.score || a.slot - b.slot);
     const teams: [number, number] = [0, 0];
     for (const r of rows) teams[r.team] += r.score;
