@@ -125,6 +125,16 @@ export class Stage {
   newRound() {
     this.fx.clear();
     this.camReady = false;
+    this.cold = true;
+  }
+  private cold = true;
+  /** Builds every shader a match can need during the countdown. Left alone, the first rocket or bullet would freeze the picture while its own was built. */
+  private warm() {
+    this.cold = false;
+    const g = new THREE.Group().add(...Object.values(this.protos).map((o) => o.clone()), ...Object.values(this.mounts).map((o) => o.clone()), KartModel.crownMesh(), KartModel.wornOut());
+    this.scene.add(g);
+    this.renderer.compile(this.scene, this.camera);
+    this.scene.remove(g);
   }
 
   setArena(id: ArenaId) {
@@ -285,6 +295,7 @@ export class Stage {
     if (prize) this.beam.position.set(prize.x, prize.y, prize.z);
     this.fx.update(dt, this.camera.position);
     this.world?.animate(t);
+    if (this.cold && seen.size) this.warm();
     this.chase(f, follow, dt);
     this.render(f.karts.find((k) => k.slot === follow), dt);
   }

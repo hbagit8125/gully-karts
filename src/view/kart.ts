@@ -418,6 +418,9 @@ export class KartModel {
     if (titan) this.head.position.set(0, 2.35, 0.7); else this.head.position.copy(this.seat);
   }
 
+  /** One small piece in each material a kart only wears for a moment. */
+  static wornOut() { const g = new THREE.Group(), box = new THREE.BoxGeometry(0.1, 0.1, 0.1); for (const m of [struck, burnt]) { const o = new THREE.Mesh(box, m); o.castShadow = o.receiveShadow = true; g.add(o); } return g; }
+
   /** A burnt-out kart, wherever the crash has thrown it. */
   wreck(o: { x: number; y: number; z: number; yaw: number; rx: number; rz: number; groundY: number; scale: number }) {
     if (this.machine?.root.visible) this.become(false);
