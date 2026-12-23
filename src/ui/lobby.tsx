@@ -56,7 +56,7 @@ function Invite({ code }: { code: string }) {
           <li>Friends connect to your hotspot</li>
           <li>They scan this code</li>
         </ol>
-        {lan && <p className="note address">{url}</p>}
+        {lan && <p className="address num-code">{url.replace(/^https?:\/\/|\/$/g, '')}</p>}
         <button type="button" className="btn quiet slim" onClick={async () => { if (await copy(url)) { setCopied(true); setTimeout(() => setCopied(false), 1800); } }}>{copied ? 'Copied' : 'Copy link'}</button>
       </div>
     </div>
