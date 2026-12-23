@@ -54,10 +54,10 @@ export function Match({ game, practice, prefs, setPrefs, onLeave }: { game: Game
 
       <div className="tl">
         {team && <p className="teams"><b className="t0">{TEAM_NAMES[0]} {h.teams[0]}</b><b className="t1">{TEAM_NAMES[1]} {h.teams[1]}</b></p>}
-        <ol className="board">
+        {h.count === 0 && <ol className="board">
           {top.map((r, i) => <li key={r.slot} className={r.slot === st.slot ? 'me' : ''}><span>{i + 1}</span><b>{r.name}</b>{r.away && <small>away</small>}{r.crown && <Icon n="crown" s={16} />}<i>{r.score}</i></li>)}
           {mine >= top.length && <li className="me"><span>{mine + 1}</span><b>{h.rows[mine].name}</b><i>{h.rows[mine].score}</i></li>}
-        </ol>
+        </ol>}
       </div>
 
       <div className="tc">
@@ -132,7 +132,7 @@ function Touch({ game }: { game: Game }) {
         onPointerDown={(e) => { if (thumb.current !== null && t.down) return; thumb.current = e.pointerId; e.currentTarget.setPointerCapture(e.pointerId); from.current = e.clientX; t.down = true; const b = e.currentTarget.getBoundingClientRect(); setKnob({ x: e.clientX - b.left, y: e.clientY - b.top, d: 0 }); }}
         onPointerMove={(e) => { if (!knob || thumb.current !== e.pointerId) return; const d = Math.max(-R, Math.min(R, e.clientX - from.current)); t.steer = Math.abs(d) < 5 ? 0 : d / R; setKnob({ ...knob, d }); }}
         onPointerUp={lift} onPointerCancel={lift}>
-        <span className="stick" style={knob ? { left: knob.x, top: knob.y, bottom: 'auto' } : undefined}><i style={{ transform: `translateX(${knob?.d ?? 0}px)` }} />{!knob && <b>Hold and slide to drive</b>}</span>
+        <span className="stick" style={knob ? { left: knob.x, top: knob.y, bottom: 'auto' } : undefined}><i style={{ transform: `translateX(${knob?.d ?? 0}px)` }} />{!knob && <b>Hold and slide</b>}</span>
       </div>
       <div className="pedals">
         <button type="button" className="pedal horn" aria-label="Horn" onPointerDown={(e) => { e.preventDefault(); game.room?.client.send({ t: 'horn' }); }}><Icon n="horn" s={26} /></button>
@@ -167,8 +167,8 @@ function ResultsView({ game, onLeave }: { game: Game; onLeave: () => void }) {
       </>}>
         <p className="note">{i >= 0 && `You finished ${place(i + 1)}. `}{MODE[r.mode].name}, {ARENA[r.arena]}{cup && `, round ${r.round} of ${r.rounds}`}.</p>
         <table className="table">
-          <thead><tr><th>Driver</th><th>{crown ? 'Seconds' : 'Score'}</th><th>Smashes</th><th>Smashed</th>{cup && <th>Points</th>}</tr></thead>
-          <tbody>{r.rows.map((x, k) => <tr key={x.slot} className={x.slot === st.slot ? 'me' : ''}><td><span className="pos">{k + 1}</span><Face src={c.media.get(x.slot)?.face} slot={x.slot} size={32} /><b>{x.name}</b>{x.bot && <small>Bot</small>}{r.mode === 'team' && <small className={`t${x.team}`}>{TEAM_NAMES[x.team]}</small>}</td><td>{x.score}</td><td>{x.smashes}</td><td>{x.deaths}</td>{cup && <td>{x.points}</td>}</tr>)}</tbody>
+          <thead><tr><th>Driver</th><th>{crown ? 'Seconds' : 'Score'}</th><th className="tiny-off">Smashes</th><th className="slim-off">Smashed</th>{cup && <th>Points</th>}</tr></thead>
+          <tbody>{r.rows.map((x, k) => <tr key={x.slot} className={x.slot === st.slot ? 'me' : ''}><td><span className="pos">{k + 1}</span><Face src={c.media.get(x.slot)?.face} slot={x.slot} size={32} /><span className="who"><b>{x.name}</b>{(x.bot || r.mode === 'team') && <small>{r.mode === 'team' ? `${TEAM_NAMES[x.team]}${x.bot ? ', bot' : ''}` : 'Bot'}</small>}</span>{r.mode === 'team' && <i className={`dot slim-off t${x.team}`} />}</td><td>{x.score}</td><td className="tiny-off">{x.smashes}</td><td className="slim-off">{x.deaths}</td>{cup && <td>{x.points}</td>}</tr>)}</tbody>
         </table>
         {mine.map(([a, b, n]) => <p className="note" key={a + b}>{a === me!.pid ? `You smashed ${name(b)} ${times(n)}.` : `${name(a)} smashed you ${times(n)}.`}</p>)}
       </Panel>

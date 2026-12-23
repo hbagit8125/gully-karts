@@ -139,8 +139,8 @@ function Rivals({ me, onBack }: { me: Me; onBack: () => void }) {
     <Panel wide title="Rivalries" onBack={onBack} foot={matches.length > 0 && <button type="button" className="btn quiet" onClick={() => { if (sure) { saved.clearMatches(); setMatches([]); } setSure(!sure); }}>{sure ? 'Tap again to erase everything' : 'Start over'}</button>}>
       {!matches.length ? <p className="note">Play a match with friends and it shows up here: who wins, who smashes whom, and who owes whom revenge.</p> : <>
         <table className="table">
-          <thead><tr><th>Driver</th><th>Wins</th><th>Matches</th><th>Smashes</th><th>Smashed</th></tr></thead>
-          <tbody>{table.map((r, i) => <tr key={r.pid} className={r.pid === me.pid ? 'me' : ''}><td><span className="pos">{i + 1}</span><b>{r.name}</b>{r.pid === me.pid && <small>You</small>}</td><td>{r.wins}</td><td>{r.matches}</td><td>{r.smashes}</td><td>{r.deaths}</td></tr>)}</tbody>
+          <thead><tr><th>Driver</th><th>Wins</th><th className="slim-off">Matches</th><th>Smashes</th><th className="tiny-off">Smashed</th></tr></thead>
+          <tbody>{table.map((r, i) => <tr key={r.pid} className={r.pid === me.pid ? 'me' : ''}><td><span className="pos">{i + 1}</span><span className="who"><b>{r.name}</b>{r.pid === me.pid && <small>You</small>}</span></td><td>{r.wins}</td><td className="slim-off">{r.matches}</td><td>{r.smashes}</td><td className="tiny-off">{r.deaths}</td></tr>)}</tbody>
         </table>
         <h2>Biggest rivalries</h2>
         <ul className="grudges">{grudges.slice(0, 8).map((g) => <li key={g.a + g.b}><b>{name(g.a)}</b> smashed <b>{name(g.b)}</b> {times(g.ab)}. {g.ba ? `${name(g.b)} got back ${times(g.ba)}.` : `${name(g.b)} has no answer yet.`}</li>)}</ul>

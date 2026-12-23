@@ -50,6 +50,7 @@ export class Stage {
   private camYaw = 0;
   private camPos = new THREE.Vector3();
   private camReady = false;
+  private camDist = 6;
   private watching = -1;
   private time = 0;
   private frames = 0;
@@ -242,6 +243,16 @@ export class Stage {
     this.crates!.instanceMatrix.needsUpdate = this.crateGlow!.instanceMatrix.needsUpdate = true;
   }
 
+  /** How far back the camera can sit at this height before a wall gets between it and the kart. */
+  private clear(k: { x: number; y: number; z: number }, sx: number, sz: number, full: number, up: number) {
+    if (!this.arena) return full;
+    for (let q = 1.5; q < full; q += 0.5) {
+      const cx = k.x + sx * (q + 0.7), cy = k.y + 0.8 + (up - 0.8) * (q / full), cz = k.z + sz * (q + 0.7);
+      if ([-0.6, 0, 0.6].some((e) => insideSolid(this.arena!, cx + sz * e, cy, cz - sx * e))) return q;
+    }
+    return full;
+  }
+
   private chase(f: Frame, follow: number, dt: number) {
     let k = f.karts.find((o) => o.slot === follow);
     if (k && !k.alive) k = f.karts.find((o) => o.slot === this.watching && o.alive) ?? k;
@@ -253,13 +264,16 @@ export class Stage {
     if (!this.camReady || Math.abs(d) > 2.6) { this.camYaw = k.yaw; d = 0; }
     this.camYaw += d * (1 - Math.exp(-dt * 7.5));
     const speed = Math.hypot(k.vx, k.vz), wide = this.camera.aspect > 1.2;
-    let dist = (wide ? 6.4 : 8.4) + speed * 0.045;
-    const up = wide ? 3.35 : 4.6, sx = Math.sin(this.camYaw), sz = Math.cos(this.camYaw);
-    // Come closer rather than look through a wall.
-    if (this.arena) for (let q = 1.5; q < dist; q += 0.5) {
-      const cx = k.x + sx * (q + 0.7), cy = k.y + 0.8 + (up - 0.8) * (q / dist), cz = k.z + sz * (q + 0.7);
-      if ([-0.6, 0, 0.6].some((e) => insideSolid(this.arena!, cx + sz * e, cy, cz - sx * e))) { dist = q; break; }
+    const full = (wide ? 6.4 : 8.4) + speed * 0.045, low = wide ? 3.35 : 4.6, sx = Math.sin(this.camYaw), sz = Math.cos(this.camYaw);
+    // With a wall behind the kart, look over it from higher up. Come closer only if that isn't enough.
+    let up = low, room = 0;
+    for (const lift of [0, 1.5, 3, 4.5]) {
+      const d = this.clear(k, sx, sz, full, low + lift);
+      if (d > room + 0.4) { room = d; up = low + lift; }
+      if (d >= full) break;
     }
+    this.camDist = !this.camReady || room < this.camDist ? room : this.camDist + (room - this.camDist) * (1 - Math.exp(-dt * 5));
+    const dist = this.camDist;
     v.set(k.x + sx * dist, k.y + up, k.z + sz * dist);
     if (!this.camReady) this.camPos.copy(v);
     else { this.camPos.x = v.x; this.camPos.z = v.z; this.camPos.y += (v.y - this.camPos.y) * (1 - Math.exp(-dt * 9)); }
