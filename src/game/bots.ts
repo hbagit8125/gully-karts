@@ -37,7 +37,7 @@ export class Bot {
     }
     if (this.think <= 0) {
       this.think = 0.25 + this.rand() * 0.2;
-      const goal = this.off > 0 && !me.star && !me.spikes && !me.roller ? this.away : this.goal(m, me, foe);
+      const goal = this.off > 0 && !me.overdrive && !me.blades && !me.titan ? this.away : this.goal(m, me, foe);
       this.aim = goal ? nextStep(m.arena, me, goal) : null;
     }
     const speed = Math.hypot(me.vx, me.vz);
@@ -77,7 +77,7 @@ export class Bot {
   private goal(m: Match, me: Kart, foe: Kart | null): { x: number; z: number } | null {
     const mode = m.settings.mode, far = (p: { x: number; z: number }) => Math.hypot(p.x - me.x, p.z - me.z);
     const closest = <T extends { x: number; y: number; z: number }>(list: T[]) => list.reduce<T | null>((b, p) => (!b || far(p) + Math.abs(p.y - me.y) * 5 < far(b) + Math.abs(b.y - me.y) * 5 ? p : b), null);
-    if (me.star > 0 || me.spikes > 0 || me.roller > 0) return foe;
+    if (me.overdrive > 0 || me.blades > 0 || me.titan > 0) return foe;
     if (m.crown && m.crown.holder !== me.slot && (m.crown.holder < 0 || me.weapon)) return m.crown;
     if (m.flags) {
       const own = m.flags[me.team], theirs = m.flags[1 - me.team], base = m.arena.bases[me.team];
@@ -86,15 +86,15 @@ export class Bot {
       if (!own.home && (own.holder < 0 || me.slot % 3 === 0 || me.weapon)) return own;
       if (theirs.holder < 0 && (me.weapon || me.slot % 3)) return theirs;
     }
-    if (mode === 'roller') {
-      const boss = [...m.karts.values()].find((k) => k.roller > 0 && k !== me), key = m.things.find((t) => t.kind === 'key');
+    if (mode === 'titan') {
+      const boss = [...m.karts.values()].find((k) => k.titan > 0 && k !== me), key = m.things.find((t) => t.kind === 'key');
       if (key) return key;
       if (boss) {
-        // Run for whichever corner is furthest from the roller but not past it.
+        // Run for whichever corner is furthest from the titan but not past it.
         return m.arena.spawns.reduce((b, p) => { const v = Math.hypot(p.x - boss.x, p.z - boss.z) * 1.5 - far(p); return v > b.v ? { p, v } : b; }, { p: m.arena.spawns[0], v: -1e9 }).p;
       }
     }
-    const loot = mode === 'mango' || mode === 'laddu' ? closest(m.things.filter((t) => t.owner === NOBODY)) : null;
+    const loot = mode === 'cell' || mode === 'scrap' ? closest(m.things.filter((t) => t.owner === NOBODY)) : null;
     if (!me.weapon) {
       const box = closest(m.crates.filter((c) => c.wait <= 1));
       if (loot && (!box || far(loot) < far(box) * 1.5)) return loot;
@@ -106,28 +106,28 @@ export class Bot {
 
   private wantsToFire(m: Match, me: Kart, foe: Kart | null): boolean {
     const w = me.weapon;
-    if (!w || me.star > 0 || me.spikes > 0) return false;
+    if (!w || me.overdrive > 0 || me.blades > 0) return false;
     const d = foe ? Math.hypot(foe.x - me.x, foe.z - me.z) : 1e9;
     // Already winding up a throw: let go once it will reach.
-    if (w === 'jack' && me.charge > 0) return me.charge < Math.max(0.05, Math.min(0.98, (d - 7) / 17));
-    if (me.fireHeld && w !== 'rapid' && w !== 'gun') return false;
-    if (w === 'mine' || w === 'fake') {
+    if (w === 'sticky' && me.charge > 0) return me.charge < Math.max(0.05, Math.min(0.98, (d - 7) / 17));
+    if (me.fireHeld && w !== 'mg' && w !== 'turret') return false;
+    if (w === 'mine' || w === 'decoy') {
       this.trap -= DT;
       if (this.trap > 0) return false;
       this.trap = 0.8 + this.rand() * 2.2;
       return true;
     }
     if (!foe || foe.shield > 0) return false;
-    if (w === 'star' || w === 'spikes') return d < 16;
-    if (w === 'gun') return d < 22;
-    if (w === 'crow') return d < 20 && this.rand() < 0.05;
-    const speed = { coconut: 17, jack: 16, gundu: 20, gola: 29 }[w as string] ?? 33, lead = d / speed;
+    if (w === 'overdrive' || w === 'blades') return d < 16;
+    if (w === 'turret') return d < 22;
+    if (w === 'drone') return d < 20 && this.rand() < 0.05;
+    const speed = { grenade: 17, sticky: 16, cannon: 20, cryo: 29 }[w as string] ?? 33, lead = d / speed;
     const off = Math.abs(turnTo(me, { x: foe.x + foe.vx * lead, z: foe.z + foe.vz * lead }));
     if (this.rand() > this.skill * 0.35 || m.tick < 60) return false;
-    if (w === 'coconut') return off < 0.18 && d > 11 && d < 20;
-    if (w === 'jack') return off < 0.3 && d < 24;
-    if (w === 'gundu') return off < 0.35 && d > 9 && d < 40;
-    return off < 0.1 + 1.6 / Math.max(d, 4) && d < (w === 'gola' ? 20 : 34) && Math.abs(foe.y - me.y) < 2.5;
+    if (w === 'grenade') return off < 0.18 && d > 11 && d < 20;
+    if (w === 'sticky') return off < 0.3 && d < 24;
+    if (w === 'cannon') return off < 0.35 && d > 9 && d < 40;
+    return off < 0.1 + 1.6 / Math.max(d, 4) && d < (w === 'cryo' ? 20 : 34) && Math.abs(foe.y - me.y) < 2.5;
   }
 }
 
@@ -139,4 +139,4 @@ export function turnTo(k: { x: number; z: number; yaw: number }, p: { x: number;
   return e;
 }
 
-export const BOT_NAMES = ['Kuttan', 'Ammini', 'Chakku', 'Pinky', 'Sasi', 'Molu', 'Jango', 'Thanku', 'Bablu', 'Chinnu', 'Rocky', 'Minnal'];
+export const BOT_NAMES = ['Nova', 'Volt', 'Pixel', 'Turbo', 'Echo', 'Orbit', 'Blitz', 'Atlas', 'Comet', 'Rivet', 'Zed', 'Koda'];

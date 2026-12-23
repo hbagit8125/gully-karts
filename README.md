@@ -1,6 +1,6 @@
 # Gully Karts
 
-3D kart battles for up to 12 friends on one hotspot. Drive, grab a tiffin, smash your friends.
+3D kart battles for up to 12 friends on one hotspot. Drive into a crate, take the weapon, smash your friends.
 
 Six arenas, eight modes, twelve weapons, seven twists, teams, tournaments, bots and a garage where nothing is locked.
 
@@ -18,6 +18,17 @@ npm run lan
 ```
 
 It prints an address and a QR code. Friends on the same hotspot open it in their browser.
+
+## Controls
+
+| | Laptop | Phone |
+| --- | --- | --- |
+| Drive | W A S D or arrows | Left thumb: hold to go, slide to steer |
+| Fire | Space | Big round button |
+| Drift | Shift or E. Let go after blue sparks for a burst of speed | Curved arrow |
+| Look back, horn, chat, mirror, menu | Q, H, T, M, Esc | Buttons at the top |
+
+The rules, and every weapon's damage and impact area, are in the game under **How to play**. The numbers come from `src/game/weapons.ts`, so the page can never disagree with the game.
 
 ## Work on it
 

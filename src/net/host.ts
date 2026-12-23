@@ -498,7 +498,8 @@ export function mergeSettings(old: Settings, n: Partial<Settings> | undefined): 
     maxPlayers: Math.max(2, Math.min(MAX_PLAYERS, Math.round(Number(s.maxPlayers)) || old.maxPlayers)),
     bots: s.bots === true,
     watch: s.watch !== false,
-    weapons: Array.isArray(s.weapons) ? ALL_WEAPONS.filter((w) => s.weapons.includes(w)) : old.weapons,
+    // A saved list made of weapons that no longer exist means all of them, not none.
+    weapons: Array.isArray(s.weapons) && (!s.weapons.length || s.weapons.some((w) => ALL_WEAPONS.includes(w))) ? ALL_WEAPONS.filter((w) => s.weapons.includes(w)) : old.weapons,
     modifiers: ALL_MODIFIERS.filter((m) => Array.isArray(s.modifiers) && s.modifiers.includes(m)),
     rounds: oneOf([1, 3, 5], s.rounds, old.rounds),
   });

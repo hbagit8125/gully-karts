@@ -1,11 +1,10 @@
-import '@fontsource/shrikhand';
-import '@fontsource-variable/anek-malayalam';
+import '@fontsource-variable/saira/wdth.css';
 import { createRoot } from 'react-dom/client';
 import { App, getGame } from './ui/app';
 import './ui/style.css';
 
 // The 3D signs and name tags draw text, so wait briefly for the lettering to arrive.
-const fonts = Promise.all([document.fonts.load('40px Shrikhand'), document.fonts.load('700 40px "Anek Malayalam Variable"')]);
+const fonts = document.fonts.load('800 40px "Saira Variable"');
 await Promise.race([fonts, new Promise((y) => setTimeout(y, 2500))]).catch(() => {});
 
 const root = document.getElementById('ui')!;

@@ -33,9 +33,37 @@ export class Geo {
     return this;
   }
   box(w: number, h: number, d: number, color: string, at: V3, turn?: V3) { return this.add(new THREE.BoxGeometry(w, h, d), color, at, turn); }
-  soft(w: number, h: number, d: number, r: number, color: string, at: V3, turn?: V3) { return this.add(new RoundedBoxGeometry(w, h, d, 2, Math.min(r, w / 2.01, h / 2.01, d / 2.01)), color, at, turn, [1, 1, 1], true); }
+  /** Rounded box. Only pieces the size of a kart's body get the finer corners; on a tower or a bolt nobody could tell. */
+  soft(w: number, h: number, d: number, r: number, color: string, at: V3, turn?: V3) { return this.add(new RoundedBoxGeometry(w, h, d, r > 0.12 && Math.max(w, h, d) < 3 ? 2 : 1, Math.min(r, w / 2.01, h / 2.01, d / 2.01)), color, at, turn, [1, 1, 1], true); }
   tube(r0: number, r1: number, h: number, color: string, at: V3, turn?: V3, sides = 10) { return this.add(new THREE.CylinderGeometry(r0, r1, h, sides), color, at, turn); }
   ball(r: number, color: string, at: V3, scale?: V3, detail = 1) { return this.add(new THREE.IcosahedronGeometry(r, detail), color, at, [0, 0, 0], scale, detail > 1); }
+
+  /** A torus lying flat. */
+  ring(r: number, thick: number, color: string, at: V3, turn: V3 = [0, 0, 0], sides = 40, arc = Math.PI * 2) { return this.add(new THREE.TorusGeometry(r, thick, 6, sides, arc).rotateX(Math.PI / 2), color, at, turn, [1, 1, 1], true); }
+  /**
+   * A smooth hull pulled through a row of rounded slices from front to back.
+   * Each slice is [z, half width, bottom, top, squareness]; squareness 2 is an ellipse, 4 nearly a box.
+   */
+  loft(slices: [number, number, number, number, number?][], color: string, at: V3 = [0, 0, 0], turn?: V3) {
+    const n = 18, pos: number[] = [], idx: number[] = [];
+    for (const [z, w, lo, hi, sq = 2.6] of slices) for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2, c = Math.cos(a), k = Math.sin(a), e = 2 / sq;
+      pos.push(Math.sign(c) * Math.abs(c) ** e * w, (lo + hi) / 2 + (Math.sign(k) * Math.abs(k) ** e * (hi - lo)) / 2, z);
+    }
+    const m = slices.length;
+    for (let j = 0; j < m - 1; j++) for (let i = 0; i < n; i++) { const a = j * n + i, b = j * n + ((i + 1) % n), c = a + n, d = b + n; idx.push(a, b, c, b, d, c); }
+    for (const [j, flip] of [[0, true], [m - 1, false]] as const) {
+      const [z, , lo, hi] = slices[j], mid = pos.length / 3;
+      pos.push(0, (lo + hi) / 2, z);
+      for (let i = 0; i < n; i++) { const a = j * n + i, b = j * n + ((i + 1) % n); idx.push(...(flip ? [mid, b, a] : [mid, a, b])); }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((pos.length / 3) * 2), 2));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return this.add(g, color, at, turn, [1, 1, 1], true);
+  }
 
   bake(): THREE.BufferGeometry {
     const g = this.parts.length ? mergeGeometries(this.parts) : new THREE.BufferGeometry();

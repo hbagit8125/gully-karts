@@ -5,12 +5,13 @@ import { Game } from './game';
 import { Garage } from './garage';
 import { Lobby } from './lobby';
 import { Match, PrefsForm } from './match';
-import { Face, Panel } from './parts';
+import { Face, Panel, Tabs } from './parts';
 import { sound } from './sound';
 import { BADGES, level, rivalry, saved, type Me } from './store';
-import { MODE, MODIFIER, times, WEAPON } from './words';
+import { amount, MODE, MODIFIER, times, WEAPON } from './words';
 import { Icon } from './icons';
-import type { WeaponId } from '../game/types';
+import { ALL_WEAPONS, type ModeId, type WeaponId } from '../game/types';
+import { WEAPONS } from '../game/weapons';
 
 /** A single-page build for trying the game against bots, without rooms. */
 const PREVIEW = import.meta.env.VITE_PREVIEW === '1';
@@ -81,12 +82,20 @@ export function App() {
     return () => removeEventListener('keydown', f, true);
   }, [asking]);
 
-  const inMatch = !!state && state.phase !== 'lobby' && !!state.arena;
+  const inMatch = !!state && state.phase !== 'lobby' && !!state.arena, results = !!state && !!(state.results || state.podium);
   useEffect(() => {
-    // Upright phones have the text under the kart. Everything wider has it on the left, and an upright tablet needs the kart further off to fit beside it.
-    const wide = innerWidth > innerHeight || innerWidth > 620, far = wide && innerWidth < innerHeight ? 1.7 : 1;
-    g.frame = room || screen === 'join' || screen === 'rivals' || screen === 'how' || screen === 'options' ? { side: wide ? 0.3 : 0, lift: wide ? 0 : -0.31, close: wide ? 1.2 * far : 1.6 }
-      : screen === 'garage' ? { side: wide ? (far > 1 ? 0.31 : 0.24) : 0, lift: wide ? 0 : -0.31, close: wide ? 0.92 * far : 1.5 } : { side: wide ? (far > 1 ? 0.24 : 0.2) : 0, lift: wide ? 0.04 : -0.1, close: wide ? far : 1.5 };
+    // Beside a slab the kart moves to the middle of what is left. On upright phones the slab is below it.
+    const fit = () => {
+      const w = innerWidth, wide = w > innerHeight || w > 620, upright = w < innerHeight && w <= 1000, far = wide && w < innerHeight ? 1.6 : 1, beside = (px: number, close: number, lift = 0) => ({ side: Math.min(0.36, px / 2 / w), lift, close: close * far });
+      g.frame = results ? (wide ? { side: -Math.min(0.32, 320 / w), lift: 0, close: 1.05 * far } : { side: 0, lift: -0.3, close: 1.7 })
+        : room && !editing ? { side: wide ? Math.min(0.34, (w >= 1140 && !practice ? 390 : 760) / 2 / w) : 0, lift: 0, close: 1 }
+          : screen === 'garage' || editing ? (!upright ? beside(innerHeight < 461 ? 540 : 680, 0.95) : { side: 0, lift: -0.34, close: 1.6 })
+            : screen === 'home' ? { side: 0, lift: wide ? (innerHeight < 461 ? -0.02 : -0.05) : 0.03, close: wide ? 1.12 * far : 1.75 }
+              : !upright ? beside(screen === 'rivals' || screen === 'how' ? 1000 : 500, 1.1) : { side: 0, lift: -0.33, close: 1.7 };
+    };
+    fit();
+    addEventListener('resize', fit);
+    return () => removeEventListener('resize', fit);
   });
 
   const named = (): Me => { const m = { ...me, name: me.name.trim() || 'Driver', lines: me.lines.filter((l) => l.trim()) }; g.me = m; return m; };
@@ -105,7 +114,7 @@ export function App() {
   };
   const host = () => { setBusy('Opening a room'); void enter(() => (lan ? joinLan(named()) : hostRoom(named(), true)), false); };
   const solo = () => { void enter(async () => { const r = await hostRoom(named(), false); r.client.send({ t: 'set', settings: { maxPlayers: 8, bots: true } }); return r; }, true); };
-  const join = () => { setBusy('Finding the room'); void enter(() => joinRoom(code, named(), (s) => setBusy(s === 'finding' ? 'Finding the room' : 'Linking straight to the host phone')), false); };
+  const join = () => { setBusy('Finding the room'); void enter(() => joinRoom(code, named(), (s) => setBusy(s === 'finding' ? 'Finding the room' : 'Linking straight to the host')), false); };
   const unlock = async () => { setTrouble(null); setBusy('Asking for permission'); if (await unlockDirect()) join(); else { setBusy(''); setTrouble({ why: 'The microphone is still blocked, so this phone keeps its address hidden. Allow it in the site settings, or host from a laptop instead.', canUnlock: false }); } };
   const leave = () => { g.leave(); setPractice(false); if (document.fullscreenElement) void document.exitFullscreen().catch(() => {}); };
 
@@ -117,7 +126,7 @@ export function App() {
   if (room && state?.status !== 'closed') {
     const others = state!.players.filter((p) => !p.bot).length - 1;
     const view = inMatch ? <Match game={g} practice={practice} asking={asking} prefs={prefs} setPrefs={setPrefs} onLeave={leave} />
-      : editing ? <Garage me={me} onChange={setMe} onCheer={(k) => g.stage.tryCheer(k)} onBack={() => { setEditing(false); const m = named(); room.client.hello(m, m.key); room.client.send({ t: 'media', face: m.face, horn: m.hornClip }); }} />
+      : editing ? <Garage me={me} stage={g.stage} onChange={setMe} onBack={() => { setEditing(false); const m = named(); room.client.hello(m, m.key); room.client.send({ t: 'media', face: m.face, horn: m.hornClip }); }} />
         : <Lobby game={g} practice={practice} onLeave={leave} onGarage={() => setEditing(true)} />;
     return <>
       {view}
@@ -131,7 +140,7 @@ export function App() {
   const Problem = trouble && <div className="note bad" role="alert"><p>{trouble.why}</p>{trouble.canUnlock && <button type="button" className="btn" onClick={unlock}>Allow and try again</button>}</div>;
   const nameField = <label className="field">Your name<input value={me.name} maxLength={LIMITS.name} placeholder="What friends call you" autoComplete="nickname" onChange={(e) => setMe({ ...me, name: e.target.value })} /></label>;
 
-  if (screen === 'garage') return <Garage me={me} onChange={setMe} onCheer={(k) => g.stage.tryCheer(k)} onBack={home} />;
+  if (screen === 'garage') return <Garage me={me} stage={g.stage} onChange={setMe} onBack={home} />;
   if (screen === 'rivals') return <Rivals me={me} onBack={home} />;
   if (screen === 'how') return <HowTo onBack={home} />;
   if (screen === 'options') return <Panel title="Options" onBack={home}><PrefsForm prefs={prefs} setPrefs={setPrefs} /></Panel>;
@@ -145,22 +154,27 @@ export function App() {
       </form>
     </Panel>
   );
+  const lv = level(saved.totals());
   return (
     <main className="home">
-      <h1 className="logo"><span>Gully</span> <span>Karts</span></h1>
-      <p className="tag">Kart battles for friends on one hotspot.</p>
-      {Problem}
-      <div className="actions">
-        {!PREVIEW && <button type="button" className="btn main large" disabled={!!busy} onClick={host}>{busy || (lan ? 'Join the laptop room' : 'Host a match')}</button>}
-        {!lan && !PREVIEW && <button type="button" className="btn large" disabled={!!busy} onClick={() => setScreen('join')}>Join a room</button>}
-        <button type="button" className={`btn large${PREVIEW ? ' main' : ''}`} disabled={!!busy} onClick={solo}>Practice with bots</button>
+      <header className="home-top">
+        <h1 className="logo" aria-label="Gully Karts"><span>Gully</span> <span>Karts<i /><i /><i /></span></h1>
+        <nav className="nav" aria-label="More">
+          <button type="button" className="driver" onClick={() => setScreen('garage')}><Face src={me.face} slot={0} size={44} /><span><b>{me.name || 'Name your driver'}</b><small>Garage, level {lv.level}</small></span></button>
+          <button type="button" onClick={() => setScreen('rivals')}>Stats</button>
+          <button type="button" onClick={() => setScreen('how')}>How to play</button>
+          <button type="button" onClick={() => setScreen('options')}>Options</button>
+        </nav>
+      </header>
+      <div />
+      <div className="home-foot">
+        {Problem}
+        <div className={`choices${PREVIEW ? ' one' : lan ? ' two' : ''}`}>
+          {!PREVIEW && <button type="button" className="choice go" disabled={!!busy} onClick={host}><Icon n="people" s={40} /><b>{busy || (lan ? 'Join the laptop room' : 'Host a match')}</b><span>{lan ? 'Everyone on this hotspot is in it' : 'Friends scan a code to join'}</span></button>}
+          {!lan && !PREVIEW && <button type="button" className="choice" disabled={!!busy} onClick={() => setScreen('join')}><Icon n="link" s={34} /><b>Join a room</b><span>Type the host's code</span></button>}
+          <button type="button" className={`choice${PREVIEW ? ' go' : ''}`} disabled={!!busy} onClick={solo}><Icon n="target" s={36} /><b>Practice</b><span>You against bots</span></button>
+        </div>
       </div>
-      <nav className="more" aria-label="More">
-        <button type="button" className="driver" onClick={() => setScreen('garage')}><Face src={me.face} slot={0} size={44} /><span><b>{me.name || 'Name your driver'}</b><small>Level {level(saved.totals()).level}, open the garage</small></span></button>
-        <button type="button" className="link" onClick={() => setScreen('rivals')}>Stats</button>
-        <button type="button" className="link" onClick={() => setScreen('how')}>How to play</button>
-        <button type="button" className="link" onClick={() => setScreen('options')}>Options</button>
-      </nav>
     </main>
   );
 }
@@ -181,17 +195,17 @@ function Rivals({ me, onBack }: { me: Me; onBack: () => void }) {
   const name = (p: string) => table.find((r) => r.pid === p)?.name ?? 'Someone';
   const tile = (n: string | number, what: string) => <div><dt>{what}</dt><dd>{n}</dd></div>;
   return (
-    <Panel wide title="Stats" onBack={onBack} foot={(matches.length > 0 || mine.matches > 0) && <button type="button" className="btn quiet" onClick={() => { if (sure) { saved.clearMatches(); setMatches([]); setMine(saved.totals()); } setSure(!sure); }}>{sure ? 'Tap again to erase everything' : 'Start over'}</button>}>
-      <div className="tabs" role="tablist">{([['you', 'You'], ['friends', 'Rivalries']] as const).map(([k, n]) => <button type="button" role="tab" key={k} aria-selected={tab === k} onClick={() => setTab(k)}>{n}</button>)}</div>
+    <Panel title="Stats" kind="wide" onBack={onBack} tabs={<Tabs value={tab} onPick={setTab} options={[['you', 'You'], ['friends', 'Rivalries']]} />}
+      foot={(matches.length > 0 || mine.matches > 0) && <button type="button" className="btn quiet" onClick={() => { if (sure) { saved.clearMatches(); setMatches([]); setMine(saved.totals()); } setSure(!sure); }}>{sure ? 'Press again to erase everything' : 'Start over'}</button>}>
       {tab === 'you' ? <>
-        <div className="level"><b>Level {l.level}</b><div className="bar" role="progressbar" aria-label="Progress to the next level" aria-valuemin={0} aria-valuemax={l.need} aria-valuenow={l.have}><i style={{ transform: `scaleX(${l.have / l.need})` }} /></div><small>{l.need - l.have} points to level {l.level + 1}</small></div>
-        <dl className="stats tiles">
+        <div className="level"><b>Level {l.level}</b><div className="strip" role="progressbar" aria-label="Progress to the next level" aria-valuemin={0} aria-valuemax={l.need} aria-valuenow={l.have}><i style={{ transform: `scaleX(${l.have / l.need})` }} /></div><small>{l.need - l.have} points to level {l.level + 1}</small></div>
+        <dl className="stats">
           {tile(mine.matches, 'Matches')}{tile(mine.wins, 'Wins')}{tile(mine.smashes, 'Smashes')}{tile(mine.deaths, 'Times smashed')}
           {tile(mine.deaths ? (mine.smashes / mine.deaths).toFixed(2) : mine.smashes, 'Smash ratio')}{tile(mine.revenge, 'Revenge smashes')}{tile(mine.streak, 'Best run')}
         </dl>
         <h2>Badges, {BADGES.filter((b) => b.got(mine)).length} of {BADGES.length}</h2>
-        <ul className="badges">{BADGES.map((b) => <li key={b.name} className={b.got(mine) ? 'got' : ''}><Icon n={b.got(mine) ? 'star' : 'unstar'} s={24} /><span><b>{b.name}</b><small>{b.got(mine) ? `Done. ${b.how}` : b.how}</small></span></li>)}</ul>
-        <p className="note">Matches against bots count here. Everything stays on this phone, and nothing in the garage is locked.</p>
+        <ul className="badges">{BADGES.map((b) => <li key={b.name} className={b.got(mine) ? 'got' : ''}><Icon n={b.got(mine) ? 'badge' : 'unbadge'} s={28} /><span><b>{b.name}</b><small>{b.got(mine) ? `Done. ${b.how}` : b.how}</small></span></li>)}</ul>
+        <p className="note">Matches against bots count here. Everything stays on this device, and nothing in the garage is locked.</p>
       </> : !matches.length ? <p className="note">Play a match with friends and it shows up here: who wins, who smashes whom, and who owes whom revenge.</p> : <>
         <table className="table">
           <thead><tr><th>Driver</th><th>Wins</th><th className="slim-off">Matches</th><th>Smashes</th><th className="tiny-off">Smashed</th></tr></thead>
@@ -204,29 +218,62 @@ function Rivals({ me, onBack }: { me: Me; onBack: () => void }) {
   );
 }
 
+const RULES: [string, string][] = [
+  ['Smash', 'Every kart has 100 health. At zero it is wrecked, and whoever did it scores. The wreck is back after 3 seconds, protected for the next 2.5 or until it fires.'],
+  ['Impact areas', 'A blast does full damage in its inner third and less towards the edge. Past the ring you see, it does nothing.'],
+  ['Your own blasts', 'They throw your kart but never hurt it. Use them to jump, or to get away.'],
+  ['Ramming', 'A crash shoves the lighter kart further and spins it round. It does damage only with overdrive, a blade ring or as the titan.'],
+  ['Falling', 'Driving off an edge costs a point. If someone hit or shoved you in the last 5 seconds, they get the smash.'],
+  ['Crates', 'Each one is back 6 seconds after it is taken. Whoever is well behind finds strong weapons a little more often.'],
+];
+/** Impact areas drawn to one scale, with a kart in the middle for size. */
+function Area({ w }: { w: WeaponId }) {
+  const b = WEAPONS[w].blast, m = 4;
+  if (!b) return <small className="area">None</small>;
+  return <svg className="area" width={76} height={b.r * m * 2 + 2} viewBox={`-38 ${-b.r * m - 1} 76 ${b.r * m * 2 + 2}`} role="img" aria-label={`Reaches ${b.r} metres`}><circle r={b.r * m} fill="var(--go)" opacity=".22" /><circle r={b.r * m} fill="none" stroke="var(--go)" strokeWidth="1.500" /><circle r={(b.r / 3) * m} fill="var(--go)" /><rect x={-0.75 * m} y={-1.15 * m} width={1.5 * m} height={2.3 * m} rx="1" fill="var(--ink)" /></svg>;
+}
+const direct = (w: WeaponId) => (WEAPONS[w].timed ? 'Smashes' : w === 'cryo' ? '12, freezes' : WEAPONS[w].hit || 'None');
+
 function HowTo({ onBack }: { onBack: () => void }) {
+  const [tab, setTab] = useState<'rules' | 'weapons' | 'modes' | 'keys' | 'hotspot'>('rules');
   return (
-    <Panel wide title="How to play" onBack={onBack}>
-      <p className="note">Drive into a tiffin to get a weapon, then smash your friends. Lift off or steer the other way to end a slide, and use ramps and corners for cover. If the clock runs out with the leaders level, there are 30 seconds of extra time and the next point wins. Whoever is well behind finds strong weapons a little more often.</p>
-      <h2>Set up on one hotspot</h2>
-      <ol className="steps">
-        <li>One person turns on their phone's hotspot. That phone should host, because messages then travel the shortest way.</li>
-        <li>They open this site and tap Host a match.</li>
-        <li>Everyone else connects to the hotspot and scans the QR code.</li>
-        <li>Pick the mode, arena, weapons and twists, then start. Keep the host's screen on the game: if they switch apps, the match pauses.</li>
-      </ol>
-      <h2>Controls</h2>
-      <table className="table keys"><tbody>
-        <tr><td>Phone</td><td>Hold your left thumb down to go and slide it to steer. Right thumb fires. The arrow button brakes and reverses. Hold the mirror to look back.</td></tr>
-        <tr><td>Keyboard</td><td>WASD or arrows to drive, Space to fire, Q to look back, H horn, M mirror, T chat</td></tr>
-        <tr><td>Gamepad</td><td>Left stick to steer, triggers for go and brake, A to fire, Y to look back</td></tr>
-      </tbody></table>
-      <h2>Weapons</h2>
-      <ul className="weapons">{(Object.keys(WEAPON) as WeaponId[]).map((w) => <li key={w}><Icon n={w} s={30} /><span><b>{WEAPON[w].name}</b><small>{WEAPON[w].how}</small></span></li>)}</ul>
-      <h2>Modes</h2>
-      <ul className="weapons">{Object.values(MODE).map((m) => <li key={m.name}><span><b>{m.name}</b><small>{m.how}</small></span></li>)}</ul>
-      <h2>Twists</h2>
-      <ul className="weapons">{Object.values(MODIFIER).map((m) => <li key={m.name}><span><b>{m.name}</b><small>{m.how}</small></span></li>)}</ul>
+    <Panel title="How to play" kind="wide" onBack={onBack} tabs={<Tabs value={tab} onPick={setTab} options={[['rules', 'Rules'], ['weapons', 'Weapons'], ['modes', 'Modes'], ['keys', 'Controls'], ['hotspot', 'Hotspot']]} />}>
+      {tab === 'rules' && <>
+        <p className="note">Drive into a crate, take the weapon in it, and smash everyone else. If the leaders are level when the clock runs out, there are 30 more seconds and the next point wins.</p>
+        <ul className="rules">{RULES.map(([n, how]) => <li key={n}><b>{n}</b><p>{how}</p></li>)}</ul>
+      </>}
+      {tab === 'weapons' && <>
+        <p className="note">A kart has 100 health. Rings show each impact area at one scale with a kart in the middle: full damage in the solid part, less towards the edge.</p>
+        <ul className="arsenal"><li className="head" aria-hidden="true"><span /><span /><span>In a crate</span><span>Direct hit</span><span>Blast</span><span className="area">Impact area</span></li>{ALL_WEAPONS.map((w) => <li key={w}><Icon n={w} s={32} /><span><b>{WEAPON[w].name}</b><small>{WEAPON[w].how}</small></span><span className="num">{amount(w)}</span><span className="num"><i>Direct </i>{direct(w)}</span><span className="num"><i>Blast </i>{WEAPONS[w].blast ? `${WEAPONS[w].blast.near} to ${WEAPONS[w].blast.far}` : 'None'}</span><Area w={w} /></li>)}</ul>
+      </>}
+      {tab === 'modes' && <>
+        <ul className="listing">{(Object.keys(MODE) as ModeId[]).map((m) => <li key={m}><Icon n={m} s={30} /><span><b>{MODE[m].name}</b><small>{MODE[m].how}</small></span></li>)}</ul>
+        <h2>Twists you can add</h2>
+        <ul className="listing">{Object.values(MODIFIER).map((m) => <li key={m.name}><span><b>{m.name}</b><small>{m.how}</small></span></li>)}</ul>
+      </>}
+      {tab === 'keys' && <>
+        <h2>Laptop</h2>
+        <dl className="keys">
+          <dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>Drive, or use the arrow keys</dd>
+          <dt><kbd>Space</kbd></dt><dd>Fire. Hold it for the machine gun, the turret and longer throws</dd>
+          <dt><kbd>Shift</kbd></dt><dd>Drift, or use E. Hold it through a corner until blue sparks fly, then let go for a burst of speed</dd>
+          <dt><kbd>Q</kbd></dt><dd>Look back</dd>
+          <dt><kbd>H</kbd><kbd>T</kbd><kbd>M</kbd></dt><dd>Horn, chat, mirror</dd>
+          <dt><kbd>Esc</kbd></dt><dd>Menu</dd>
+        </dl>
+        <h2>Phone</h2>
+        <p className="note">Hold your left thumb down to go and slide it to steer. Your right thumb fires, brakes and drifts.</p>
+        <h2>Gamepad</h2>
+        <p className="note">Left stick to steer, triggers for go and brake, A to fire, B to drift, Y to look back.</p>
+      </>}
+      {tab === 'hotspot' && <>
+        <ol className="steps">
+          <li>One person turns on their phone's hotspot. That phone, or a laptop connected to it, hosts the match, because messages then travel the shortest way.</li>
+          <li>The host opens this site and picks Host a match.</li>
+          <li>Everyone else connects to the hotspot and scans the code on the host's screen, or types its four letters.</li>
+          <li>Choose the match and start. Keep the host's screen on the game: if they switch apps, the match pauses.</li>
+        </ol>
+      </>}
     </Panel>
   );
 }

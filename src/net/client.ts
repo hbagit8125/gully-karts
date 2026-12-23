@@ -69,6 +69,8 @@ export class Client {
   private snaps: Snapshot[] = [];
   private events: { tick: number; list: GameEvent[] }[] = [];
   private offset: number | null = null;
+  /** Height and heading one step ago, so turning and climbing are drawn as smoothly as driving ahead. */
+  private was = { y: 0, yaw: 0 };
   private lastSample = 0;
   private acc = 0;
   private unsent = 0;
@@ -191,6 +193,7 @@ export class Client {
       this.recent.push(input);
       if (this.recent.length > INPUT_HISTORY) this.recent.shift();
       if (this.pending.length > 90) this.pending.shift();
+      if (this.body) { this.was.y = this.body.y; this.was.yaw = this.body.yaw; }
       if (this.body && this.arena && latest?.live) stepKart(this.body, input, this.arena, this.handling, pace, DT);
       // Two controls or more to a message. A phone that draws slowly has more to send each time.
       if (++this.unsent >= INPUT_HISTORY || (this.unsent >= 2 && this.acc < DT)) { this.link.fast(encodeInputs(this.seq, this.recent)); this.unsent = 0; sent = true; }
@@ -223,8 +226,9 @@ export class Client {
       const mine = k.slot === this.state.slot;
       const me = mine ? newest.karts.find((o) => o.slot === k.slot) : undefined;
       if (mine && me && this.body && newest.own) {
-        const left = this.acc, v = this.body;
-        return { ...me, mine, x: v.x + this.err.x + v.vx * left, y: v.y + this.err.y, z: v.z + this.err.z + v.vz * left, yaw: v.yaw + this.err.yaw, vx: v.vx, vz: v.vz, grounded: v.grounded, boost: v.boost > 0 };
+        // Screens rarely draw exactly on a step, so carry every movement on by the time left over.
+        const left = this.acc, v = this.body, on = left / DT, dy = v.y - this.was.y, dyaw = wrap(v.yaw - this.was.yaw);
+        return { ...me, mine, x: v.x + this.err.x + v.vx * left, y: v.y + this.err.y + (Math.abs(dy) < 0.6 ? dy * on : 0), z: v.z + this.err.z + v.vz * left, yaw: v.yaw + this.err.yaw + (Math.abs(dyaw) < 0.3 ? dyaw * on : 0), vx: v.vx, vz: v.vz, grounded: v.grounded, boost: v.boost > 0 };
       }
       const o = b.karts.find((p) => p.slot === k.slot);
       if (!o || !o.alive || !k.alive || Math.hypot(o.x - k.x, o.z - k.z) > 8) return { ...(q > 0.5 && o ? o : k), mine };

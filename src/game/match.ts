@@ -4,24 +4,19 @@
  */
 import { ARENAS, groundAt, insideSolid, type Arena } from './arena';
 import { openSpots } from './grid';
-import { handlingFor, stepKart, usualPace, type Handling } from './kart';
+import { handlingFor, shove, stepKart, usualPace, type Handling } from './kart';
 import { LADDER, LONGEST_MINUTES } from './modes';
 import { launch, THROW_GRAVITY } from './throw';
+import { blastDamage, WEAPONS, type Blast } from './weapons';
 import { DT, NOBODY, type ArenaId, type Crate, type Flag, type GameEvent, type How, type Input, type Kart, type Pace, type Settings, type Thing, type ThingKind, type WeaponId } from './types';
 
-/** Shots in each pickup. The star and the spiky ring count seconds instead. */
-export const AMMO: Record<WeaponId, number> = { rocket: 3, rapid: 24, coconut: 4, mine: 3, fake: 2, star: 6, gun: 60, gundu: 1, jack: 2, spikes: 6, gola: 3, crow: 1 };
-/** How often each weapon comes out of a crate. */
-const LUCK: Record<WeaponId, number> = { rocket: 18, rapid: 15, coconut: 13, mine: 9, fake: 7, star: 5, gun: 12, gundu: 6, jack: 10, spikes: 8, gola: 10, crow: 8 };
 /** Whoever is well behind finds these a little more often, so a round stays open. */
-const STRONG = new Set<WeaponId>(['star', 'spikes', 'gundu', 'crow']);
-const COOLDOWN: Record<WeaponId, number> = { rocket: 0.4, rapid: 0.1, coconut: 0.45, mine: 0.3, fake: 0.3, star: 0, gun: 0.085, gundu: 0.5, jack: 0.35, spikes: 0, gola: 0.45, crow: 0.5 };
-const HOLD_TO_FIRE = new Set<WeaponId>(['rapid', 'gun']);
+const STRONG = new Set<WeaponId>(['overdrive', 'blades', 'cannon', 'drone']);
 
-export const STAR_SECONDS = 5;
-export const SPIKES_SECONDS = 6;
+export const OVERDRIVE_SECONDS = 5;
+export const BLADES_SECONDS = 6;
 export const FROZEN_SECONDS = 2.6;
-export const ROLLER_SECONDS = 12;
+export const TITAN_SECONDS = 12;
 export const RESPAWN_SECONDS = 3;
 export const SHIELD_SECONDS = 2.5;
 export const CRATE_SECONDS = 6;
@@ -29,13 +24,13 @@ export const CRATE_SECONDS = 6;
 export const EXTRA_SECONDS = 30;
 /** Hold fire this long to throw as far as it goes. */
 export const FULL_CHARGE = 1;
-const CREDIT_SECONDS = 4;
+const CREDIT_SECONDS = 5;
 /** Smashes this close together make a chain. */
 const CHAIN_SECONDS = 4;
 const BUILD_LIMIT = 90;
 /** A dropped crown or flag nobody has picked up goes home, in case it fell somewhere awkward. */
 const CROWN_SECONDS = 12;
-const ROLLER_SIZE = 1.9;
+const TITAN_SIZE = 1.9;
 
 export interface Driver {
   slot: number;
@@ -79,8 +74,8 @@ export class Match {
     this.handling = handlingFor(settings.modifiers);
     this.rand = rng(seed);
     this.timeLeft = (settings.format === 'score' ? LONGEST_MINUTES : settings.minutes) * 60;
-    // The road roller mode has no weapons at all, and with every weapon switched off there is nothing to pick up.
-    const empty = settings.mode === 'roller' || (settings.mode !== 'ladder' && !settings.weapons.length);
+    // The titan mode has no weapons at all, and with every weapon switched off there is nothing to pick up.
+    const empty = settings.mode === 'titan' || (settings.mode !== 'ladder' && !settings.weapons.length);
     this.crates = this.arena.crates.map((c) => ({ ...c, wait: empty ? 1e9 : 0 }));
     if (settings.mode === 'crown') this.crown = { ...this.arena.crown, holder: -1 };
     if (settings.mode === 'flag') this.flags = [0, 1].map((t) => ({ ...this.arena.bases[t], holder: -1, home: true, idle: 0 })) as [Flag, Flag];
@@ -95,9 +90,9 @@ export class Match {
   /** What the match is doing to this kart's driving at the moment. */
   pace(k: Kart): Pace {
     const p = usualPace(this.handling);
-    if (k.star > 0) p.speed = 1.2;
-    else if (k.spikes > 0) p.speed = 1.25;
-    if (k.roller > 0) { p.speed = 1.1; p.size = ROLLER_SIZE; }
+    if (k.overdrive > 0) p.speed = 1.2;
+    else if (k.blades > 0) p.speed = 1.25;
+    if (k.titan > 0) { p.speed = 1.1; p.size = TITAN_SIZE; }
     if (this.carrying(k)) p.speed *= 0.9;
     p.hold = k.frozen > 0;
     return p;
@@ -116,8 +111,8 @@ export class Match {
     const left = [...this.karts.values()].filter((k) => !k.out).map((k) => k.lives);
     const lives = this.settings.mode === 'lives' ? Math.min(this.settings.target, ...(this.tick > 0 ? left : [])) : 0;
     const k: Kart = {
-      slot: d.slot, team: d.team, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, spin: 0, grounded: true, boost: 0,
-      alive: true, hp: 100, weapon: null, ammo: 0, cooldown: 0, fireHeld: false, shield: 0, star: 0, spikes: 0, frozen: 0, roller: 0, charge: 0,
+      slot: d.slot, team: d.team, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, spin: 0, grounded: true, boost: 0, drift: 0,
+      alive: true, hp: 100, weapon: null, ammo: 0, cooldown: 0, fireHeld: false, shield: 0, overdrive: 0, blades: 0, frozen: 0, titan: 0, charge: 0,
       out: false, outAt: 0, lives, respawn: 0, score: lives, smashes: 0, deaths: 0, streak: 0, crownTime: 0, lastHitBy: -1, lastHitAt: -999, chain: 0, chainAt: -999, owes: -1,
     };
     this.karts.set(d.slot, k);
@@ -143,7 +138,7 @@ export class Match {
       if (this.flags) score -= (far(s, this.arena.bases[k.team]) - far(s, this.arena.bases[1 - k.team])) * 0.6 + (near < 5 ? 200 : 0);
       if (score > bestScore) { bestScore = score; best = s; }
     }
-    Object.assign(k, { x: best.x, y: best.y, z: best.z, yaw: best.yaw, vx: 0, vy: 0, vz: 0, spin: 0, grounded: true, boost: 0, alive: true, hp: this.fullHealth, weapon: null, ammo: 0, cooldown: 0, star: 0, spikes: 0, frozen: 0, roller: 0, charge: 0, shield: SHIELD_SECONDS, respawn: 0, lastHitBy: -1 });
+    Object.assign(k, { x: best.x, y: best.y, z: best.z, yaw: best.yaw, vx: 0, vy: 0, vz: 0, spin: 0, grounded: true, boost: 0, drift: 0, alive: true, hp: this.fullHealth, weapon: null, ammo: 0, cooldown: 0, overdrive: 0, blades: 0, frozen: 0, titan: 0, charge: 0, shield: SHIELD_SECONDS, respawn: 0, lastHitBy: -1 });
     this.events.push({ t: 'spawn', slot: k.slot });
   }
   private get fullHealth() {
@@ -179,13 +174,13 @@ export class Match {
       }
       k.shield = Math.max(0, k.shield - DT);
       k.frozen = Math.max(0, k.frozen - DT);
-      if (k.star > 0 || k.spikes > 0) {
-        k.star = Math.max(0, k.star - DT);
-        k.spikes = Math.max(0, k.spikes - DT);
-        k.ammo = Math.ceil(Math.max(k.star, k.spikes));
+      if (k.overdrive > 0 || k.blades > 0) {
+        k.overdrive = Math.max(0, k.overdrive - DT);
+        k.blades = Math.max(0, k.blades - DT);
+        k.ammo = Math.ceil(Math.max(k.overdrive, k.blades));
         if (!k.ammo) k.weapon = null;
       }
-      if (k.roller > 0 && (k.roller -= DT) <= 0) k.roller = 0;
+      if (k.titan > 0 && (k.titan -= DT) <= 0) k.titan = 0;
       if (k.y < this.arena.killY) this.smash(k, this.recentHitter(k), 'fall');
     }
     this.bumpKarts();
@@ -223,9 +218,9 @@ export class Match {
 
   private trigger(k: Kart, fire: boolean) {
     const w = k.weapon;
-    if (!fire && !(w === 'jack' && k.charge > 0)) { k.fireHeld = false; k.charge = 0; return; }
-    if (!w || k.cooldown > 0 || k.star > 0 || k.spikes > 0 || k.roller > 0 || (k.fireHeld && !HOLD_TO_FIRE.has(w) && w !== 'jack')) return;
-    if (w === 'jack') {
+    if (!fire && !(w === 'sticky' && k.charge > 0)) { k.fireHeld = false; k.charge = 0; return; }
+    if (!w || k.cooldown > 0 || k.overdrive > 0 || k.blades > 0 || k.titan > 0 || (k.fireHeld && !WEAPONS[w].hold && w !== 'sticky')) return;
+    if (w === 'sticky') {
       // The longer it is held, the further it goes. It leaves when the button is let go, or by itself at full stretch.
       if (k.fireHeld && !k.charge) return;
       if (fire && (k.charge += DT) < FULL_CHARGE) { k.fireHeld = true; return; }
@@ -233,7 +228,7 @@ export class Match {
     k.fireHeld = fire;
     const fx = -Math.sin(k.yaw), fz = -Math.cos(k.yaw);
     const r = this.handling.radius;
-    k.cooldown = COOLDOWN[w];
+    k.cooldown = WEAPONS[w].cooldown;
     k.shield = 0;
     const shoot = (kind: ThingKind, ahead: number, up: number, speed: number, vy: number, life: number, arm = 0, side = 0) =>
       this.toss({
@@ -241,25 +236,29 @@ export class Match {
         x: k.x + fx * ahead - fz * side, y: k.y + up, z: k.z + fz * ahead + fx * side,
         vx: fx * speed + k.vx * 0.35, vy, vz: fz * speed + k.vz * 0.35,
       });
-    if (w === 'rocket') shoot('rocket', r + 0.8, 0.75, 29, 0, 2.6);
-    else if (w === 'rapid') shoot('bullet', r + 0.6, 0.7, 40, 0, 1, 0, k.ammo % 2 ? 0.45 : -0.45);
-    else if (w === 'coconut') shoot('coconut', r + 0.4, 1.3, 14, 9, 5);
+    if (w === 'rocket') { shoot('rocket', r + 0.8, 0.75, 32, 0, 2.6); shove(k, -fx * 2.2, -fz * 2.2, 0); }
+    else if (w === 'mg') {
+      shoot('bullet', r + 0.6, 0.7, 46, 0, 0.95, 0, k.ammo % 2 ? 0.4 : -0.4);
+      // A real gun sprays a little.
+      const t = this.things[this.things.length - 1], a = (this.rand() - 0.5) * 0.07;
+      [t.vx, t.vz] = [t.vx * Math.cos(a) - t.vz * Math.sin(a), t.vx * Math.sin(a) + t.vz * Math.cos(a)];
+    } else if (w === 'grenade') shoot('grenade', r + 0.4, 1.3, 16, 7.5, 1.7);
     else if (w === 'mine') shoot('mine', -r - 1.3, 0.1, 0, 0, BUILD_LIMIT, 0.7);
-    else if (w === 'fake') shoot('fake', -r - 1.5, 0.1, 0, 0, BUILD_LIMIT, 0.7);
-    else if (w === 'gundu') shoot('gundu', r + 1.2, 0.95, 17, 0, 4.5);
-    else if (w === 'gola') shoot('gola', r + 0.7, 0.8, 26, 1.6, 1.1);
-    else if (w === 'jack') { const q = Math.min(1, k.charge / FULL_CHARGE); this.toss({ kind: 'jack', owner: k.slot, how: w, arm: 0.5, life: 8, ...launch(k, r, q) }); }
-    else if (w === 'crow') shoot('crow', r + 0.8, 1.6, 13, 6, 13, 0.8);
-    else if (w === 'gun') {
+    else if (w === 'decoy') shoot('decoy', -r - 1.5, 0.1, 0, 0, BUILD_LIMIT, 0.7);
+    else if (w === 'cannon') { shoot('cannon', r + 1.2, 0.95, 21, 0, 4); shove(k, -fx * 7, -fz * 7, 0); }
+    else if (w === 'cryo') shoot('cryo', r + 0.7, 0.8, 26, 1.6, 1.1);
+    else if (w === 'sticky') { const q = Math.min(1, k.charge / FULL_CHARGE); this.toss({ kind: 'sticky', owner: k.slot, how: w, arm: 0.5, life: 8, ...launch(k, r, q) }); }
+    else if (w === 'drone') shoot('drone', r + 0.8, 1.6, 13, 6, 13, 0.8);
+    else if (w === 'turret') {
       const foe = this.nearest(k, k, 26), t = this.toss({ kind: 'bullet', owner: k.slot, how: w, arm: 0, life: 0.9, x: k.x, y: k.y + 1.25, z: k.z, vx: 0, vy: 0, vz: 0 });
       this.aim(t, foe ?? { x: k.x + fx * 20, y: k.y, z: k.z + fz * 20, vx: 0, vz: 0 }, 38, 0.09);
       t.x += (t.vx / 38) * (r + 0.4); t.z += (t.vz / 38) * (r + 0.4);
     } else {
-      if (w === 'star') k.star = STAR_SECONDS; else k.spikes = SPIKES_SECONDS;
+      if (w === 'overdrive') k.overdrive = OVERDRIVE_SECONDS; else k.blades = BLADES_SECONDS;
       this.events.push({ t: 'fire', slot: k.slot, weapon: w });
       return; // keeps showing until it runs out
     }
-    if (w === 'mine' || w === 'fake') {
+    if (w === 'mine' || w === 'decoy') {
       // Traps stay where they are dropped, on whatever is underneath.
       const t = this.things[this.things.length - 1];
       t.vx = t.vz = 0;
@@ -295,44 +294,50 @@ export class Match {
 
   private bumpKarts() {
     const list = [...this.karts.values()].filter((k) => k.alive);
-    const size = (k: Kart) => (k.roller > 0 ? ROLLER_SIZE : this.handling.radius);
+    const size = (k: Kart) => (k.titan > 0 ? TITAN_SIZE : this.handling.radius);
     /** Who flattens whom on contact. Higher beats lower; ordinary karts are 0. */
-    const might = (k: Kart) => (k.star > 0 ? 3 : k.roller > 0 ? 2 : k.spikes > 0 ? 1 : 0);
+    const might = (k: Kart) => (k.overdrive > 0 ? 3 : k.titan > 0 ? 2 : k.blades > 0 ? 1 : 0);
     for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
       const a = list[i], b = list[j];
       if (!a.alive || !b.alive) continue;
-      const dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz), spiky = a.spikes > 0 || b.spikes > 0 ? 0.55 : 0;
+      const dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz), spiky = a.blades > 0 || b.blades > 0 ? 0.55 : 0;
       const reach = size(a) + size(b);
       if (d >= reach + spiky || Math.abs(a.y - b.y) > 1.3 * Math.max(1, reach / 2)) continue;
       const ma = might(a), mb = might(b), foes = !this.friendly(a.slot, b);
       if (foes && (ma || mb)) {
-        const how = (k: Kart): How => (k.star > 0 ? 'star' : k.roller > 0 ? 'roller' : 'spikes');
-        if (ma > mb && b.shield <= 0) { this.smash(b, a.slot, how(a)); continue; }
-        if (mb > ma && a.shield <= 0) { this.smash(a, b.slot, how(b)); continue; }
+        const how = (k: Kart): How => (k.overdrive > 0 ? 'overdrive' : k.titan > 0 ? 'titan' : 'blades');
+        if (ma > mb && b.shield <= 0) { this.smash(b, a.slot, how(a), dx / (d || 1), dz / (d || 1)); continue; }
+        if (mb > ma && a.shield <= 0) { this.smash(a, b.slot, how(b), -dx / (d || 1), -dz / (d || 1)); continue; }
         // Two spiky rings meeting: both lose.
-        if (ma === 1 && mb === 1 && d < reach + 0.3) { this.smash(a, b.slot, 'spikes'); this.smash(b, a.slot, 'spikes'); continue; }
+        if (ma === 1 && mb === 1 && d < reach + 0.3) { this.smash(a, b.slot, 'blades'); this.smash(b, a.slot, 'blades'); continue; }
       }
       if (d >= reach) continue;
       // A frozen kart breaks when a rival drives into it.
       if (foes && a.frozen > 0 !== b.frozen > 0) {
         const ice = a.frozen > 0 ? a : b, other = ice === a ? b : a;
-        if (ice.shield <= 0 && ice.star <= 0) { this.smash(ice, other.slot, 'gola'); continue; }
+        if (ice.shield <= 0 && ice.overdrive <= 0) { this.smash(ice, other.slot, 'cryo'); continue; }
       }
       const nx = d > 1e-4 ? dx / d : 1, nz = d > 1e-4 ? dz / d : 0, push = (reach - d) / 2;
       a.x -= nx * push; a.z -= nz * push; b.x += nx * push; b.z += nz * push;
       const rel = (b.vx - a.vx) * nx + (b.vz - a.vz) * nz;
       if (rel < 0) {
-        const imp = -rel * 0.75;
-        a.vx -= nx * imp; a.vz -= nz * imp; b.vx += nx * imp; b.vz += nz * imp;
-        // A shove counts, so knocking someone off a roof earns the smash.
-        if (-rel > 4) { a.lastHitBy = b.slot; b.lastHitBy = a.slot; a.lastHitAt = b.lastHitAt = this.tick * DT; }
+        // Weight decides who gives way: the titan hardly notices, an ordinary kart is thrown.
+        const wa = a.titan > 0 ? 6 : 1, wb = b.titan > 0 ? 6 : 1, imp = (-rel * 1.6) / (wa + wb), hard = -rel > 6;
+        const hop = hard ? Math.min(3.4, -rel * 0.2) : 0;
+        // Struck on the side, a kart spins; struck square on, it does not.
+        const twist = (k: Kart, sx: number, sz: number) => (-Math.sin(k.yaw) * sz + Math.cos(k.yaw) * sx) * -rel * 0.28;
+        shove(a, -nx * imp * wb, -nz * imp * wb, wa > wb ? 0 : hop, hard ? twist(a, -nx, -nz) : 0);
+        shove(b, nx * imp * wa, nz * imp * wa, wb > wa ? 0 : hop, hard ? twist(b, nx, nz) : 0);
+        if (-rel > 3) this.events.push({ t: 'bump', a: a.slot, b: b.slot, v: Math.round(-rel) });
+        // A shove counts, so knocking someone off an edge earns the smash.
+        if (foes && -rel > 4) { a.lastHitBy = b.slot; b.lastHitBy = a.slot; a.lastHitAt = b.lastHitAt = this.tick * DT; }
       }
     }
   }
 
   private roll(k: Kart): WeaponId | null {
     const on = this.settings.weapons, behind = Math.max(...[...this.karts.values()].map((o) => o.score)) - k.score >= 3;
-    const luck = (w: WeaponId) => LUCK[w] * (behind && STRONG.has(w) ? 1.6 : 1);
+    const luck = (w: WeaponId) => WEAPONS[w].luck * (behind && STRONG.has(w) ? 1.6 : 1);
     let n = this.rand() * on.reduce((s, w) => s + luck(w), 0);
     for (const w of on) if ((n -= luck(w)) <= 0) return w;
     return on[0] ?? null;
@@ -340,7 +345,7 @@ export class Match {
 
   give(k: Kart, w: WeaponId) {
     k.weapon = w;
-    k.ammo = AMMO[w];
+    k.ammo = WEAPONS[w].ammo;
     k.cooldown = 0.25;
     k.charge = 0;
     this.events.push({ t: 'pick', slot: k.slot, weapon: w });
@@ -350,7 +355,7 @@ export class Match {
     for (const c of this.crates) {
       if (c.wait > 0) { c.wait = Math.max(0, c.wait - DT); continue; }
       for (const k of this.karts.values()) {
-        if (!k.alive || k.weapon || k.star > 0 || k.frozen > 0 || Math.hypot(k.x - c.x, k.z - c.z) > this.handling.radius + 0.75 || Math.abs(k.y - c.y) > 1.8 || this.carrying(k)) continue;
+        if (!k.alive || k.weapon || k.overdrive > 0 || k.frozen > 0 || Math.hypot(k.x - c.x, k.z - c.z) > this.handling.radius + 0.75 || Math.abs(k.y - c.y) > 1.8 || this.carrying(k)) continue;
         const w = this.settings.mode === 'ladder' ? this.rung(k) : this.roll(k);
         c.wait = CRATE_SECONDS;
         if (w) this.give(k, w);
@@ -359,7 +364,7 @@ export class Match {
     }
   }
 
-  /** Things to collect: mangoes, laddus and the road roller's keys. */
+  /** Things to collect: cells, scrap and the titan's key. */
   private scatter() {
     const mode = this.settings.mode, lying = (kind: ThingKind) => this.things.filter((t) => t.kind === kind).length;
     const drop = (kind: ThingKind) => {
@@ -371,9 +376,9 @@ export class Match {
         return;
       }
     };
-    if (mode === 'mango' && lying('mango') < 5 + this.karts.size) drop('mango');
-    if (mode === 'laddu' && lying('laddu') < 8 + this.karts.size && this.tick % 12 === 0) drop('laddu');
-    if (mode === 'roller' && !lying('key') && ![...this.karts.values()].some((k) => k.roller > 0)) {
+    if (mode === 'cell' && lying('cell') < 5 + this.karts.size) drop('cell');
+    if (mode === 'scrap' && lying('scrap') < 8 + this.karts.size && this.tick % 12 === 0) drop('scrap');
+    if (mode === 'titan' && !lying('key') && ![...this.karts.values()].some((k) => k.titan > 0)) {
       this.keyWait += DT;
       if (this.keyWait > 1.5) { this.keyWait = 0; drop('key'); }
     }
@@ -381,21 +386,21 @@ export class Match {
 
   private collect(t: Thing, k: Kart) {
     t.life = 0;
-    if (t.kind === 'key') { Object.assign(k, { roller: ROLLER_SECONDS, frozen: 0, weapon: null, ammo: 0 }); }
+    if (t.kind === 'key') { Object.assign(k, { titan: TITAN_SECONDS, frozen: 0, weapon: null, ammo: 0 }); }
     else k.score++;
     this.events.push({ t: 'grab', slot: k.slot, kind: t.kind });
   }
 
   private moveThings() {
     const r = this.handling.radius;
-    const blasts: [Thing, number, number, number][] = [];
-    const JACK: [number, number, number] = [6, 115, 40];
+    /** What went off this tick, and the kart it struck directly. */
+    const blasts: [Thing, Kart | null][] = [];
     for (const t of [...this.things]) {
       t.life -= DT;
       t.arm = Math.max(0, t.arm - DT);
       if (t.owner === NOBODY) {
         if (t.vy !== 0 || t.vx !== 0) {
-          // Laddus thrown out of a smashed kart bounce to a stop.
+          // Scrap thrown out of a smashed kart bounce to a stop.
           t.vy -= 20 * DT; t.x += t.vx * DT; t.y += t.vy * DT; t.z += t.vz * DT;
           const g = groundAt(this.arena, t.x, t.z, t.y + 0.4);
           if (insideSolid(this.arena, t.x, t.y + 0.6, t.z)) t.vx = t.vz = 0;
@@ -406,59 +411,69 @@ export class Match {
         for (const k of this.karts.values()) if (k.alive && k.frozen <= 0 && Math.hypot(k.x - t.x, k.z - t.z) < r + 0.8 && Math.abs(k.y - t.y) < 1.8) { this.collect(t, k); break; }
         continue;
       }
-      if (t.kind === 'mine' || t.kind === 'fake') {
+      if (t.kind === 'mine' || t.kind === 'decoy') {
         if (t.arm > 0 || t.life <= 0) continue;
         for (const k of this.karts.values()) {
-          if (!k.alive || k.shield > 0 || Math.hypot(k.x - t.x, k.z - t.z) > r + 0.75 || Math.abs(k.y - t.y) > 1.4) continue;
+          if (!k.alive || k.shield > 0 || k.slot === t.owner || Math.hypot(k.x - t.x, k.z - t.z) > r + 0.75 || Math.abs(k.y - t.y) > 1.4) continue;
           if (this.friendly(t.owner, k)) continue;
-          blasts.push([t, 3.4, 170, 50]); // whoever touches it is always smashed
+          blasts.push([t, null]);
           break;
         }
         continue;
       }
-      if (t.kind === 'crow' && t.stuck === -2) {
+      if (t.kind === 'drone' && t.stuck === -2) {
         // Hovering: pecks at the nearest rival until it gets bored.
         if (t.life > 0 && t.arm <= 0) {
           const foe = this.nearest({ slot: t.owner }, t, 22);
           if (foe) {
             t.arm = 0.36;
-            const p = this.toss({ kind: 'bullet', owner: t.owner, how: 'crow', arm: 0, life: 0.8, x: t.x, y: t.y - 0.2, z: t.z, vx: 0, vy: 0, vz: 0 });
+            const p = this.toss({ kind: 'bullet', owner: t.owner, how: 'drone', arm: 0, life: 0.8, x: t.x, y: t.y - 0.2, z: t.z, vx: 0, vy: 0, vz: 0 });
             this.aim(p, foe, 34, 0.06);
           }
         }
         continue;
       }
       if (t.stuck !== -1) {
-        // A jackfruit that has stuck: goes off when a rival comes close, or by itself.
+        // A sticky bomb in place: goes off when a rival comes close, or by itself.
         const on = t.stuck >= 0 ? this.karts.get(t.stuck) : null;
         if (on) { t.x = on.x; t.y = on.y + 1.1; t.z = on.z; if (!on.alive) t.life = 0; }
         const close = t.arm <= 0 && !on && [...this.karts.values()].some((k) => k.alive && k.shield <= 0 && k.slot !== t.owner && !this.friendly(t.owner, k) && Math.hypot(k.x - t.x, k.z - t.z) < 3.4 && Math.abs(k.y - t.y) < 3);
-        if (t.life <= 0 || close) blasts.push([t, ...JACK]);
+        if (t.life <= 0 || close) blasts.push([t, null]);
         continue;
       }
-      const lobbed = t.kind === 'coconut' || t.kind === 'jack' || t.kind === 'crow' || t.kind === 'gola';
-      if (lobbed) t.vy -= (t.kind === 'gola' ? 6 : THROW_GRAVITY) * DT;
+      const lobbed = t.kind === 'grenade' || t.kind === 'sticky' || t.kind === 'drone' || t.kind === 'cryo';
+      if (lobbed) t.vy -= (t.kind === 'cryo' ? 6 : THROW_GRAVITY) * DT;
       t.x += t.vx * DT; t.y += t.vy * DT; t.z += t.vz * DT;
-      if (t.kind === 'crow') {
+      if (t.kind === 'drone') {
         const g = groundAt(this.arena, t.x, t.z, t.y);
         // It stops to hover on the way down, about two metres above whatever is there.
         if (t.vy < 0 && (t.y - (g > -Infinity ? g : 0) < 3 || t.vy < -7)) { t.stuck = -2; t.vx = t.vy = t.vz = 0; t.arm = 0.4; continue; }
         if (insideSolid(this.arena, t.x, t.y, t.z)) { t.x -= t.vx * DT * 2; t.z -= t.vz * DT * 2; t.vx = t.vz = 0; }
-      } else if (!lobbed && t.how !== 'gun' && t.how !== 'crow') {
+      } else if (!lobbed && t.how !== 'turret' && t.how !== 'drone') {
         // Rockets and pellets hug slopes so ramps don't swallow them.
         const g = groundAt(this.arena, t.x, t.z, t.y);
         if (g > -Infinity && t.y - g < 0.6) t.y += Math.min(0.25, 0.7 - (t.y - g));
       }
       let done = t.life <= 0 || t.y < this.arena.killY;
       let struck: Kart | null = null;
-      const fat = t.kind === 'gundu' ? 0.8 : 0.35;
+      const fat = t.kind === 'cannon' ? 0.8 : 0.35;
       if (!done) for (const k of this.karts.values()) {
-        if (!k.alive || k.slot === t.owner || this.friendly(t.owner, k) || t.kind === 'crow') continue;
-        if (Math.hypot(k.x - t.x, k.z - t.z) < (k.roller > 0 ? ROLLER_SIZE : r) + fat && t.y > k.y - 0.3 && t.y < k.y + 1.9) { struck = k; done = true; break; }
+        if (!k.alive || k.slot === t.owner || this.friendly(t.owner, k) || t.kind === 'drone') continue;
+        if (Math.hypot(k.x - t.x, k.z - t.z) < (k.titan > 0 ? TITAN_SIZE : r) + fat && t.y > k.y - 0.3 && t.y < k.y + 1.9) { struck = k; done = true; break; }
       }
-      if (!done && insideSolid(this.arena, t.x, t.y, t.z)) done = true;
+      if (!done && insideSolid(this.arena, t.x, t.y, t.z)) {
+        if (t.kind === 'grenade') {
+          // Bounces off floors and walls until the fuse runs out.
+          const ox = t.x - t.vx * DT, oz = t.z - t.vz * DT;
+          if (insideSolid(this.arena, ox, t.y, oz)) { t.vy = Math.abs(t.vy) * 0.42; t.vx *= 0.72; t.vz *= 0.72; t.y = Math.max(t.y, groundAt(this.arena, ox, oz, t.y + 0.8) + 0.02); }
+          else { t.vx *= -0.5; t.vz *= -0.5; }
+          t.x = ox; t.z = oz;
+          continue;
+        }
+        done = true;
+      }
       if (!done) continue;
-      if (t.kind === 'jack' && t.y >= this.arena.killY && t.life > 0) {
+      if (t.kind === 'sticky' && t.y >= this.arena.killY && t.life > 0) {
         // It stays where it hits, kart or ground, and waits.
         t.stuck = struck ? struck.slot : -2;
         t.x -= t.vx * DT; t.z -= t.vz * DT;
@@ -468,55 +483,58 @@ export class Match {
         continue;
       }
       t.life = 0;
-      if (t.kind === 'bullet') { if (struck) this.hurt(struck, t.how === 'gun' ? 3 : t.how === 'crow' ? 8 : 7, t.owner, t.how); }
-      else if (t.kind === 'gola') { this.events.push({ t: 'throw', slot: struck?.slot ?? -1, kind: 'gola' }); if (struck) this.freeze(struck, t.owner); }
-      else if (t.y >= this.arena.killY && t.kind !== 'crow') blasts.push(t.kind === 'rocket' ? [t, 3.2, 60, 25] : t.kind === 'gundu' ? [t, 9, 150, 55] : t.kind === 'jack' ? [t, ...JACK] : [t, 4.6, 78, 30]);
+      const v = Math.hypot(t.vx, t.vz) || 1, dx = t.vx / v, dz = t.vz / v;
+      if (t.kind === 'bullet') { if (struck) { if (!struck.titan) shove(struck, dx * 0.5, dz * 0.5, 0); this.hurt(struck, WEAPONS[t.how].hit, t.owner, t.how, dx, dz); } }
+      else if (t.kind === 'cryo') { this.events.push({ t: 'throw', slot: struck?.slot ?? -1, kind: 'cryo' }); if (struck) this.freeze(struck, t.owner, dx, dz); }
+      else if (t.y >= this.arena.killY && t.kind !== 'drone') blasts.push([t, struck]);
     }
-    for (const [t, radius, near, far] of blasts) { t.life = 0; this.blast(t, radius, near, far); }
+    for (const [t, struck] of blasts) { t.life = 0; this.blast(t, WEAPONS[t.how].blast!, struck); }
     this.things = this.things.filter((t) => t.life > 0);
   }
 
-  private freeze(k: Kart, by: number) {
-    if (k.star > 0 || k.shield > 0 || k.roller > 0) return;
-    this.hurt(k, 12, by, 'gola');
+  private freeze(k: Kart, by: number, dx: number, dz: number) {
+    if (k.overdrive > 0 || k.shield > 0 || k.titan > 0) return;
+    this.hurt(k, WEAPONS.cryo.hit, by, 'cryo', dx, dz);
     if (!k.alive) return;
     k.frozen = FROZEN_SECONDS;
     k.charge = 0;
     this.events.push({ t: 'freeze', slot: k.slot });
   }
 
-  private blast(t: Thing, radius: number, near: number, far: number) {
-    this.events.push({ t: 'boom', x: t.x, y: t.y, z: t.z, r: radius });
+  /** Damages and throws everyone inside the impact area. Your own blast throws you but never hurts you. */
+  private blast(t: Thing, b: Blast, struck: Kart | null) {
+    this.events.push({ t: 'boom', x: t.x, y: t.y, z: t.z, r: b.r, how: t.how });
+    const hit = WEAPONS[t.how].hit, v = Math.hypot(t.vx, t.vz) || 1;
     for (const k of [...this.karts.values()]) {
       if (!k.alive || this.friendly(t.owner, k)) continue;
-      const dx = k.x - t.x, dz = k.z - t.z, d = Math.hypot(dx, dz);
-      if (d > radius || Math.abs(k.y - t.y) > radius) continue;
-      const q = d / radius;
-      if (k.star <= 0 && k.shield <= 0) {
-        const n = d > 0.05 ? 1 / d : 0, heavy = k.roller > 0 ? 0.3 : 1;
-        k.vx += dx * n * 8 * (1 - q * 0.6) * heavy;
-        k.vz += dz * n * 8 * (1 - q * 0.6) * heavy;
-        k.vy = 5.5 * (1 - q * 0.5) * heavy;
-        k.grounded = false;
+      const dx = k.x - t.x, dz = k.z - t.z, flat = Math.hypot(dx, dz);
+      // From the edge of the kart, not its middle, so a wheel inside the ring counts.
+      const d = k === struck ? 0 : Math.max(0, flat - this.handling.radius * 0.7);
+      if (d > b.r || Math.abs(k.y - t.y) > b.r) continue;
+      // Struck head on, a kart goes the way the shot was going. Otherwise it goes straight away from the middle.
+      const nx = k === struck ? t.vx / v : flat > 0.05 ? dx / flat : 0, nz = k === struck ? t.vz / v : flat > 0.05 ? dz / flat : 0;
+      if (k.overdrive <= 0 && k.shield <= 0) {
+        const q = (1 - (d / b.r) * 0.6) * (k.titan > 0 ? 0.25 : 1), big = 0.75 + b.r / 14;
+        shove(k, nx * 11 * q * big, nz * 11 * q * big, 6.5 * q * big, (this.rand() - 0.5) * 9 * q);
       }
-      // Your own blast shoves you but only stings.
-      this.hurt(k, (near + (far - near) * q) * (k.slot === t.owner ? 0.35 : 1), t.owner, t.how);
+      if (k.slot !== t.owner) this.hurt(k, k === struck ? Math.max(hit, b.near) : blastDamage(b, d), t.owner, t.how, nx, nz);
     }
   }
 
-  private hurt(k: Kart, dmg: number, by: number, how: WeaponId) {
-    if (!k.alive || k.star > 0 || k.shield > 0) return;
-    k.hp -= dmg * (k.spikes > 0 ? 0.9 : 1);
+  private hurt(k: Kart, dmg: number, by: number, how: WeaponId, dx = 0, dz = 0) {
+    if (!k.alive || k.overdrive > 0 || k.shield > 0) return;
+    const n = k.titan > 0 ? dmg * 0.6 : dmg;
+    k.hp -= n;
     if (by !== k.slot) { k.lastHitBy = by; k.lastHitAt = this.tick * DT; }
-    this.events.push({ t: 'hit', to: k.slot, by, dmg: Math.round(dmg) });
-    if (k.hp <= 0) this.smash(k, by === k.slot ? this.recentHitter(k) : by, how);
+    this.events.push({ t: 'hit', to: k.slot, by, dmg: Math.round(Math.min(n, 100)), how, dx: +dx.toFixed(2), dz: +dz.toFixed(2) });
+    if (k.hp <= 0) this.smash(k, by === k.slot ? this.recentHitter(k) : by, how, dx, dz);
   }
 
-  private smash(k: Kart, by: number, how: How) {
+  private smash(k: Kart, by: number, how: How, dx = 0, dz = 0) {
     if (!k.alive) return;
     const mode = this.settings.mode, now = this.tick * DT;
     this.letGo(k, how === 'fall');
-    Object.assign(k, { alive: false, hp: 0, weapon: null, ammo: 0, star: 0, spikes: 0, frozen: 0, roller: 0, charge: 0, streak: 0, chain: 0, respawn: RESPAWN_SECONDS });
+    Object.assign(k, { alive: false, hp: 0, weapon: null, ammo: 0, overdrive: 0, blades: 0, frozen: 0, titan: 0, charge: 0, streak: 0, chain: 0, respawn: RESPAWN_SECONDS });
     k.deaths++;
     const o = by >= 0 && by !== k.slot ? this.karts.get(by) : undefined;
     let revenge = false;
@@ -528,23 +546,23 @@ export class Match {
       revenge = o.owes === k.slot;
       if (revenge) o.owes = -1;
       k.owes = o.slot;
-      if (mode === 'ffa' || (mode === 'roller' && how === 'roller')) o.score++;
+      if (mode === 'ffa' || (mode === 'titan' && how === 'titan')) o.score++;
       // Climb a rung only with the weapon of the moment.
-      if (mode === 'ladder' && how === this.rung(o)) { o.score++; if (o.star <= 0 && o.spikes <= 0) { o.weapon = null; o.ammo = 0; } }
+      if (mode === 'ladder' && how === this.rung(o)) { o.score++; if (o.overdrive <= 0 && o.blades <= 0) { o.weapon = null; o.ammo = 0; } }
     } else if (mode === 'ffa' && how === 'fall') k.score = Math.max(0, k.score - 1); // driving off costs a point
     if (mode === 'lives') {
       k.score = --k.lives;
       if (k.lives <= 0) { k.out = true; k.outAt = now; }
     }
-    if (mode === 'laddu') {
+    if (mode === 'scrap') {
       const n = Math.min(6, Math.ceil(k.score / 3));
       k.score -= n;
       if (how !== 'fall') for (let i = 0; i < n; i++) {
         const a = (i / n) * Math.PI * 2 + this.rand();
-        this.toss({ kind: 'laddu', owner: NOBODY, how: 'mine', x: k.x, y: k.y + 0.8, z: k.z, vx: Math.cos(a) * 5, vy: 7, vz: Math.sin(a) * 5, life: 25, arm: 0.8 });
+        this.toss({ kind: 'scrap', owner: NOBODY, how: 'mine', x: k.x, y: k.y + 0.8, z: k.z, vx: Math.cos(a) * 5, vy: 7, vz: Math.sin(a) * 5, life: 25, arm: 0.8 });
       }
     }
-    this.events.push({ t: 'smash', by: o ? o.slot : -1, to: k.slot, how, line: Math.floor(this.rand() * 256), chain: o?.chain ?? 0, streak: o?.streak ?? 0, revenge });
+    this.events.push({ t: 'smash', by: o ? o.slot : -1, to: k.slot, how, line: Math.floor(this.rand() * 256), chain: o?.chain ?? 0, streak: o?.streak ?? 0, revenge, dx: +dx.toFixed(2), dz: +dz.toFixed(2) });
   }
 
   /** Leaves the crown or flag behind. */
