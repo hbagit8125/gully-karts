@@ -76,7 +76,7 @@ export class Client {
   private heardAt: number;
   private lastPing = 0;
   private arena: Arena | null = null;
-  private handling: Handling = handlingFor([]);
+  handling: Handling = handlingFor([]);
   private recent: Input[] = [];
 
   constructor(private link: Link, private now: () => number = () => performance.now()) {

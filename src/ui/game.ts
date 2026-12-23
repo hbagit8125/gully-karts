@@ -48,7 +48,10 @@ export class Game {
   maxFps = 60;
   /** The kart to follow while not driving. It starts on whoever leads. */
   private pick = -1;
-  private chargeAt = 0;
+  /** When fire went down on a throw, and with how many left. A changed count means it has already gone. */
+  private wind = { at: 0, ammo: -1 };
+  /** Extra time is on: the next point wins. */
+  extra = false;
   version = 0;
   me: Me;
   /** Menu backdrop framing: how far to push the kart sideways and up, and how close. */
@@ -122,7 +125,7 @@ export class Game {
       this.lastArena = s.arena; this.lastRound = s.round;
       this.stage.setArena(s.arena);
       this.stage.newRound();
-      this.feed = []; this.banner = null; this.death = null; this.news = null; this.pick = -1; this.lastCount = 0;
+      this.feed = []; this.banner = null; this.death = null; this.news = null; this.pick = -1; this.lastCount = 0; this.extra = false;
       void this.awake(true);
     }
     if (s.phase === 'lobby' && this.lastArena) { this.lastArena = null; void this.awake(false); }
@@ -164,6 +167,7 @@ export class Game {
       this.tell(e.what === 'taken' ? `${name(e.slot)} took ${whose} flag` : e.what === 'scored' ? `${name(e.slot)} brought ${whose} flag home and scored` : e.what === 'dropped' ? `${mine ? 'Your' : 'Their'} flag was dropped` : `${mine ? 'Your' : 'Their'} flag is back home`);
       this.changed();
     } else if (e.t === 'grab' && e.kind === 'key') { this.tell(e.slot === s.slot ? 'You are the road roller. Flatten them' : `${name(e.slot)} is the road roller. Run`); this.changed(); }
+    if (e.t === 'extra') { this.extra = true; sound.play('go'); this.tell('Level. The next point wins'); this.changed(); }
     if (e.t !== 'smash') return;
     const by = s.players.find((p) => p.slot === e.by), to = s.players.find((p) => p.slot === e.to);
     if (!to) return;
@@ -205,6 +209,9 @@ export class Game {
           eye = on(this.pick) ? this.pick : f.karts.filter((k) => !k.out).sort((a, b) => b.score - a.score || a.slot - b.slot)[0]?.slot ?? c.state.slot;
           this.pick = eye;
         }
+        const pull = this.pull(me, now);
+        this.stage.aim = own && pull ? { pull, radius: c.handling.radius } : null;
+        this.stage.behind = own && !!me?.alive && this.controls.behind;
         this.stage.draw(f, eye, dt);
         sound.drive(me?.alive && c.state.phase === 'playing' && !c.state.paused ? Math.hypot(me.vx, me.vz) : null);
         this.placeBubbles();
@@ -217,6 +224,13 @@ export class Game {
     this.stage.showcase(this.me.look, this.me.face, dt, this.frame.side, this.frame.lift, this.frame.close);
   };
 
+  /** How far a throw is pulled back, from 0 to 1. */
+  private pull(me: { weapon: string | null; alive: boolean; frozen: boolean; ammo: number } | undefined, now: number) {
+    if (me?.weapon !== 'jack' || !me.alive || me.frozen || !this.controls.firing) { this.wind = { at: 0, ammo: -1 }; return 0; }
+    if (this.wind.ammo < 0) this.wind = { at: now, ammo: me.ammo };
+    return this.wind.ammo === me.ammo ? Math.min(1, Math.max(0.01, (now - this.wind.at) / 1000)) : 0;
+  }
+
   private readHud(f: NonNullable<ReturnType<Room['client']['frame']>>, now: number, own: boolean, eye: number) {
     const c = this.room!.client, s = c.state, me = f.karts.find((k) => k.slot === s.slot);
     const rows = f.karts.map((k) => {
@@ -228,11 +242,9 @@ export class Game {
     const count = s.phase === 'countdown' ? Math.max(1, Math.ceil((s.startsAt - now) / 1000 - 0.5)) : 0;
     if (count !== this.lastCount) { if (count > 0 && count <= 3) sound.play('count'); else if (!count && this.lastCount) sound.play('go'); this.lastCount = count; }
     if (me?.alive && now - this.deadAt > 700) this.death = null;
-    const winding = me?.weapon === 'jack' && me.alive && this.controls.firing;
-    this.chargeAt = winding ? this.chargeAt || now : 0;
     this.hud = {
       driving: own, watching: own ? -1 : eye, frozen: me?.frozen ?? false, roller: me?.roller ?? false, carrying: !!me && (f.crown?.holder === me.slot || !!f.flags?.some((x) => x.holder === me.slot)),
-      charge: winding ? Math.min(1, (now - this.chargeAt) / 1000) : 0, flags: f.flags,
+      charge: this.pull(me, now), flags: f.flags,
       hp: me?.hp ?? 0, alive: me?.alive ?? true, weapon: me?.weapon ?? null, ammo: me?.ammo ?? 0, timeLeft: f.timeLeft, live: f.live,
       rank: rows.findIndex((r) => r.slot === s.slot) + 1, rows, teams, ping: Math.round(c.ping), count,
       respawn: me?.alive ? 0 : Math.min(3, Math.max(0, Math.ceil(3 - (now - this.deadAt) / 1000))), crownBy: f.crown ? f.crown.holder : -2, fps: Math.round(this.fps),

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { TEAM_NAMES } from '../view/kart';
-import type { WeaponId } from '../game/types';
+import { ALL_WEAPONS, type WeaponId } from '../game/types';
 import type { Game } from './game';
 import { Icon } from './icons';
 import { ChatBox } from './lobby';
@@ -8,7 +8,7 @@ import type { ResultRow } from '../net/protocol';
 import { Face, IconButton, Panel, Pick } from './parts';
 import { QUICK, type Prefs } from './store';
 import { ARENA, clock, count, MODE, modeName, place, times, WEAPON } from './words';
-import { LADDER } from '../game/modes';
+import { LADDER, MODES } from '../game/modes';
 
 export function Match({ game, practice, asking, prefs, setPrefs, onLeave }: { game: Game; practice: boolean; /** The "Leave the room?" question is open on top. */ asking: boolean; prefs: Prefs; setPrefs: (p: Prefs) => void; onLeave: () => void }) {
   const c = game.room!.client, st = c.state, h = game.hud, me = st.players.find((p) => p.slot === st.slot);
@@ -26,6 +26,9 @@ export function Match({ game, practice, asking, prefs, setPrefs, onLeave }: { ga
       else setMenu(true);
     };
   });
+  // In practice any weapon can be tried, from the menu or the number row.
+  const tryOut = practice && set && MODES[set.mode].pickWeapons ? (w: WeaponId) => { const m = game.room?.host?.match, k = m?.karts.get(st.slot); if (m && k?.alive) { k.star = k.spikes = 0; m.give(k, w); } } : null;
+  useEffect(() => { game.controls.onNumber = (n) => tryOut?.(ALL_WEAPONS[n]); });
   // Escape closes whatever is open, wherever the focus is.
   useEffect(() => {
     if (!menu && !talk) return;
@@ -78,8 +81,8 @@ export function Match({ game, practice, asking, prefs, setPrefs, onLeave }: { ga
       </div>
 
       <div className="tc">
-        {prefs.mirror && <div className="mirror" ref={mirror} style={h.alive ? undefined : { visibility: 'hidden' }} />}
-        {h.rows.length > 0 && (goal ? <p className="timer goal">{goal}</p> : <p className={`timer${h.timeLeft <= 10 && h.live ? ' last' : ''}`} role="timer">{h.timeLeft <= 10 && h.live ? `${Math.ceil(h.timeLeft)} seconds left` : clock(h.timeLeft)}</p>)}
+        {prefs.mirror && <div className="mirror" ref={mirror} style={h.alive ? undefined : { visibility: 'hidden' }} onPointerDown={() => { game.controls.touch.behind = true; }} onPointerUp={() => { game.controls.touch.behind = false; }} onPointerCancel={() => { game.controls.touch.behind = false; }} onPointerLeave={() => { game.controls.touch.behind = false; }} onContextMenu={(e) => e.preventDefault()} />}
+        {h.rows.length > 0 && (goal ? <p className="timer goal">{goal}</p> : <p className={`timer${h.timeLeft <= 10 && h.live ? ' last' : ''}`} role="timer">{h.timeLeft <= 10 && h.live ? `${Math.ceil(h.timeLeft)} seconds left` : game.extra ? `Extra time ${clock(h.timeLeft)}` : clock(h.timeLeft)}</p>)}
         {status && <p className="holder"><Icon n={status[0]} s={16} />{status[1]}</p>}
         {game.news && !stopped && <p className="news" key={game.news.id} aria-live="polite">{game.news.text}</p>}
       </div>
@@ -129,10 +132,15 @@ export function Match({ game, practice, asking, prefs, setPrefs, onLeave }: { ga
         </div>
       </div>}
       {menu && <div className="veil"><Panel title="Menu" onBack={() => setMenu(false)} foot={<>
-        <button type="button" className="btn quiet" onClick={onLeave}>{game.room!.host ? 'Close the room' : 'Leave the room'}</button>
+        <button type="button" className="btn quiet" onClick={onLeave}>{practice ? 'Leave practice' : game.room!.host ? 'Close the room' : 'Leave the room'}</button>
         {me?.admin && <button type="button" className="btn quiet" onClick={() => { c.send({ t: 'stop' }); setMenu(false); }}>End the match</button>}
         <button type="button" className="btn main" onClick={() => setMenu(false)}>Keep driving</button>
-      </>}><PrefsForm prefs={prefs} setPrefs={setPrefs} />{!practice && st.code !== 'LAN' && <p className="room-code"><span>Room</span> <b className="num-code">{st.code}</b></p>}<p className="note">The match keeps going while this is open.{!practice && ' Friends can still join.'}</p></Panel></div>}
+      </>}>
+        {tryOut && <div className="stack">
+          <Pick label="Try a weapon" value={h.weapon ?? ''} options={ALL_WEAPONS.map((v) => ({ v: v as string, name: WEAPON[v].name }))} onPick={(w) => { tryOut(w as WeaponId); setMenu(false); }} />
+          {!touch && <p className="note">Or press 1 to 9, 0, - and = while driving.</p>}
+        </div>}
+        <PrefsForm prefs={prefs} setPrefs={setPrefs} />{!practice && st.code !== 'LAN' && <p className="room-code"><span>Room</span> <b className="num-code">{st.code}</b></p>}<p className="note">The match keeps going while this is open.{!practice && ' Friends can still join.'}</p></Panel></div>}
     </div>
   );
 }
@@ -153,10 +161,10 @@ export function PrefsForm({ prefs, setPrefs }: { prefs: Prefs; setPrefs: (p: Pre
       <Pick label="Frames a second" value={prefs.fps} options={[{ v: 60, name: '60' }, { v: 30, name: '30, saves battery' }]} onPick={(fps) => set({ fps })} />
       {!!document.documentElement.requestFullscreen && <div className="row"><button type="button" className="btn quiet" onClick={() => { void (full ? document.exitFullscreen() : document.documentElement.requestFullscreen({ navigationUI: 'hide' })).catch(() => {}); }}>{full ? 'Leave full screen' : 'Full screen'}</button></div>}
       <div className="switches">
-        {row('mirror', 'Rear-view mirror', 'See who is chasing you. M on a keyboard')}
+        {row('mirror', 'Rear-view mirror', 'See who is chasing you. Hold it to look back')}
         {row('tilt', 'Camera leans', 'Tips a little into turns')}
         {row('auto', 'Never stop', 'On phones, keep driving even when your steering thumb is up')}
-        {row('pad', 'Gamepad', 'Left stick to steer, triggers for go and brake, A to fire')}
+        {row('pad', 'Gamepad', 'Left stick to steer, triggers for go and brake, A to fire, Y to look back')}
         {row('small', 'Small scoreboard', 'Only the top three and you')}
         {row('meter', 'Show frame rate', 'Next to your ping')}
         {row('clean', 'Hide the screen text', 'For recording videos. Your driving buttons stay')}

@@ -1,13 +1,17 @@
 /** Keyboard, touch and gamepad, all turned into the same three numbers. */
 import type { Input } from '../game/types';
 
+const NUMBERS = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0', 'Minus', 'Equal'];
+
 export class Controls {
   /** Phones: keep going without a thumb on the screen. Off means the kart goes while you steer. */
   auto = false;
-  touch = { steer: 0, brake: false, down: false, fire: false, used: matchMedia('(pointer: coarse)').matches };
+  touch = { steer: 0, brake: false, down: false, fire: false, behind: false, used: matchMedia('(pointer: coarse)').matches };
   /** Whether a gamepad may drive. */
   pad = true;
   onKey: (k: 'horn' | 'mirror' | 'chat' | 'menu') => void = () => {};
+  /** Practice: the number row picks a weapon, counting from 0. */
+  onNumber: (n: number) => void = () => {};
   /** Off while a menu or the chat box is open. */
   active = false;
   private keys = new Set<string>();
@@ -28,6 +32,7 @@ export class Controls {
         else if (k === 'KeyM') this.onKey('mirror');
         else if (k === 'KeyT' || k === 'Enter') { e.preventDefault(); this.onKey('chat'); }
         else if (k === 'Escape') this.onKey('menu');
+        else if (NUMBERS.includes(k)) this.onNumber(NUMBERS.indexOf(k));
       }
       this.keys.add(k);
       if (/^(Key[WASD]|Arrow)/.test(k)) {
@@ -55,8 +60,10 @@ export class Controls {
   }
   clear() {
     this.keys.clear();
-    Object.assign(this.touch, { steer: 0, brake: false, down: false, fire: false });
+    Object.assign(this.touch, { steer: 0, brake: false, down: false, fire: false, behind: false });
   }
+  /** Held to see what is behind: Q, Y on a gamepad, or a finger on the mirror. */
+  get behind() { return this.active && (this.keys.has('KeyQ') || this.touch.behind || (this.pad && !!navigator.getGamepads?.().find((p) => p?.connected)?.buttons[3]?.pressed)); }
   /** Whether fire is down right now, without counting as a turn of the controls. */
   get firing() { return this.active && (this.keys.has('Space') || this.touch.fire || (this.pad && !!navigator.getGamepads?.().find((p) => p?.connected)?.buttons[0]?.pressed)); }
   read = (): Input => {

@@ -500,11 +500,14 @@ function groundArt(a: Arena): THREE.Object3D {
 }
 
 /** Lamp posts, trees and signs thin out into dots when the camera is right beside them, so they never hide the road. */
+export const fading = { value: 1 };
 function seeThrough(m: THREE.MeshLambertMaterial) {
   m.onBeforeCompile = (s) => {
+    s.uniforms.fading = fading;
+    s.fragmentShader = `uniform float fading;\n${s.fragmentShader}`;
     s.fragmentShader = s.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
       float near = smoothstep(2.5, 6.5, 1. / gl_FragCoord.w);
-      if (near < fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(.06711056, .00583715))))) discard;`);
+      if (fading > .5 && near < fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(.06711056, .00583715))))) discard;`);
   };
   return m;
 }

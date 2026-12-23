@@ -2,6 +2,8 @@
 
 3D kart battles for up to 12 friends on one hotspot. Drive, grab a tiffin, smash your friends.
 
+Six arenas, eight modes, twelve weapons, seven twists, teams, tournaments, bots and a garage where nothing is locked.
+
 ![Gully Karts](public/preview.jpg)
 
 ## Play with friends
@@ -23,6 +25,7 @@ It prints an address and a QR code. Friends on the same hotspot open it in their
 npm run dev      # http://localhost:5173, with the game on window.gully
 npm test         # rules, bots, and 12 simulated phones on good and poor Wi-Fi
 npm run build
+npm run arenas   # redraws the arena pictures in the room, with the dev server on port 5199
 ```
 
 | Folder | What is in it |

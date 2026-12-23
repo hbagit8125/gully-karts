@@ -177,6 +177,7 @@ export type GameEvent =
   | { t: 'pick'; slot: number; weapon: WeaponId }
   | { t: 'fire'; slot: number; weapon: WeaponId }
   | { t: 'spawn'; slot: number }
+  | { t: 'extra' }
   | { t: 'crown'; slot: number }
   | { t: 'grab'; slot: number; kind: ThingKind }
   | { t: 'freeze'; slot: number }

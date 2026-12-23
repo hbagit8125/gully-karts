@@ -6,12 +6,15 @@ import { ARENAS, groundAt, insideSolid, type Arena } from './arena';
 import { openSpots } from './grid';
 import { handlingFor, stepKart, usualPace, type Handling } from './kart';
 import { LADDER, LONGEST_MINUTES } from './modes';
+import { launch, THROW_GRAVITY } from './throw';
 import { DT, NOBODY, type ArenaId, type Crate, type Flag, type GameEvent, type How, type Input, type Kart, type Pace, type Settings, type Thing, type ThingKind, type WeaponId } from './types';
 
 /** Shots in each pickup. The star and the spiky ring count seconds instead. */
 export const AMMO: Record<WeaponId, number> = { rocket: 3, rapid: 24, coconut: 4, mine: 3, fake: 2, star: 6, gun: 60, gundu: 1, jack: 2, spikes: 6, gola: 3, crow: 1 };
 /** How often each weapon comes out of a crate. */
 const LUCK: Record<WeaponId, number> = { rocket: 18, rapid: 15, coconut: 13, mine: 9, fake: 7, star: 5, gun: 12, gundu: 6, jack: 10, spikes: 8, gola: 10, crow: 8 };
+/** Whoever is well behind finds these a little more often, so a round stays open. */
+const STRONG = new Set<WeaponId>(['star', 'spikes', 'gundu', 'crow']);
 const COOLDOWN: Record<WeaponId, number> = { rocket: 0.4, rapid: 0.1, coconut: 0.45, mine: 0.3, fake: 0.3, star: 0, gun: 0.085, gundu: 0.5, jack: 0.35, spikes: 0, gola: 0.45, crow: 0.5 };
 const HOLD_TO_FIRE = new Set<WeaponId>(['rapid', 'gun']);
 
@@ -22,6 +25,8 @@ export const ROLLER_SECONDS = 12;
 export const RESPAWN_SECONDS = 3;
 export const SHIELD_SECONDS = 2.5;
 export const CRATE_SECONDS = 6;
+/** Played when the clock runs out with the leaders level. The next point wins. */
+export const EXTRA_SECONDS = 30;
 /** Hold fire this long to throw as far as it goes. */
 export const FULL_CHARGE = 1;
 const CREDIT_SECONDS = 4;
@@ -60,6 +65,8 @@ export class Match {
   timeLeft: number;
   /** Set when someone reaches the target or only one is left. */
   done = false;
+  /** The clock ran out with the leaders level, so the next point wins. */
+  extra = false;
   private crownIdle = 0;
   /** How many there were at the start, so a lone driver doesn't win at once. */
   private began: number;
@@ -156,6 +163,11 @@ export class Match {
     if (this.over) return;
     this.tick++;
     this.timeLeft = Math.max(0, this.timeLeft - DT);
+    if (this.timeLeft <= 0 && !this.extra && this.settings.format === 'time' && this.level()) {
+      this.extra = true;
+      this.timeLeft = EXTRA_SECONDS;
+      this.events.push({ t: 'extra' });
+    }
     if (inputs) for (const [slot, input] of inputs) this.drive(slot, input);
     for (const k of this.karts.values()) {
       k.cooldown = Math.max(0, k.cooldown - DT);
@@ -189,8 +201,15 @@ export class Match {
   private judge() {
     const s = this.settings, all = [...this.karts.values()];
     if (s.mode === 'lives') { this.done = this.began > 1 && all.filter((k) => !k.out).length <= 1; return; }
+    if (this.extra) { this.done = !this.level(); return; }
     if (s.format !== 'score' || !all.length) return;
     this.done = s.teams ? Math.max(...this.teamScores()) >= s.target : all.some((k) => k.score >= s.target);
+  }
+
+  /** Whether two or more share first place. */
+  private level() {
+    const top = (this.settings.teams ? this.teamScores() : [...this.karts.values()].map((k) => k.score)).sort((a, b) => b - a);
+    return top.length > 1 && top[0] === top[1];
   }
 
   private recentHitter(k: Kart) {
@@ -229,7 +248,7 @@ export class Match {
     else if (w === 'fake') shoot('fake', -r - 1.5, 0.1, 0, 0, BUILD_LIMIT, 0.7);
     else if (w === 'gundu') shoot('gundu', r + 1.2, 0.95, 17, 0, 4.5);
     else if (w === 'gola') shoot('gola', r + 0.7, 0.8, 26, 1.6, 1.1);
-    else if (w === 'jack') { const q = Math.min(1, k.charge / FULL_CHARGE); shoot('jack', r + 0.5, 1.4, 7 + q * 13, 6 + q * 3, 8, 0.5); }
+    else if (w === 'jack') { const q = Math.min(1, k.charge / FULL_CHARGE); this.toss({ kind: 'jack', owner: k.slot, how: w, arm: 0.5, life: 8, ...launch(k, r, q) }); }
     else if (w === 'crow') shoot('crow', r + 0.8, 1.6, 13, 6, 13, 0.8);
     else if (w === 'gun') {
       const foe = this.nearest(k, k, 26), t = this.toss({ kind: 'bullet', owner: k.slot, how: w, arm: 0, life: 0.9, x: k.x, y: k.y + 1.25, z: k.z, vx: 0, vy: 0, vz: 0 });
@@ -311,11 +330,20 @@ export class Match {
     }
   }
 
-  private roll(): WeaponId | null {
-    const on = this.settings.weapons;
-    let n = this.rand() * on.reduce((s, w) => s + LUCK[w], 0);
-    for (const w of on) if ((n -= LUCK[w]) <= 0) return w;
+  private roll(k: Kart): WeaponId | null {
+    const on = this.settings.weapons, behind = Math.max(...[...this.karts.values()].map((o) => o.score)) - k.score >= 3;
+    const luck = (w: WeaponId) => LUCK[w] * (behind && STRONG.has(w) ? 1.6 : 1);
+    let n = this.rand() * on.reduce((s, w) => s + luck(w), 0);
+    for (const w of on) if ((n -= luck(w)) <= 0) return w;
     return on[0] ?? null;
+  }
+
+  give(k: Kart, w: WeaponId) {
+    k.weapon = w;
+    k.ammo = AMMO[w];
+    k.cooldown = 0.25;
+    k.charge = 0;
+    this.events.push({ t: 'pick', slot: k.slot, weapon: w });
   }
 
   private pickUps() {
@@ -323,14 +351,9 @@ export class Match {
       if (c.wait > 0) { c.wait = Math.max(0, c.wait - DT); continue; }
       for (const k of this.karts.values()) {
         if (!k.alive || k.weapon || k.star > 0 || k.frozen > 0 || Math.hypot(k.x - c.x, k.z - c.z) > this.handling.radius + 0.75 || Math.abs(k.y - c.y) > 1.8 || this.carrying(k)) continue;
-        const w = this.settings.mode === 'ladder' ? this.rung(k) : this.roll();
+        const w = this.settings.mode === 'ladder' ? this.rung(k) : this.roll(k);
         c.wait = CRATE_SECONDS;
-        if (w) {
-          k.weapon = w;
-          k.ammo = AMMO[w];
-          k.cooldown = 0.25;
-          this.events.push({ t: 'pick', slot: k.slot, weapon: w });
-        }
+        if (w) this.give(k, w);
         break;
       }
     }
@@ -414,7 +437,7 @@ export class Match {
         continue;
       }
       const lobbed = t.kind === 'coconut' || t.kind === 'jack' || t.kind === 'crow' || t.kind === 'gola';
-      if (lobbed) t.vy -= (t.kind === 'gola' ? 6 : 20) * DT;
+      if (lobbed) t.vy -= (t.kind === 'gola' ? 6 : THROW_GRAVITY) * DT;
       t.x += t.vx * DT; t.y += t.vy * DT; t.z += t.vz * DT;
       if (t.kind === 'crow') {
         const g = groundAt(this.arena, t.x, t.z, t.y);

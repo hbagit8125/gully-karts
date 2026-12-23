@@ -5,6 +5,7 @@ import { nextStep, openSpots } from '../src/game/grid';
 import { handlingFor, stepKart, usualPace } from '../src/game/kart';
 import { fitMode, LADDER, MODE_IDS } from '../src/game/modes';
 import { Match, rng } from '../src/game/match';
+import { throwPath } from '../src/game/throw';
 import { DEFAULT_SETTINGS, DT, type Input, type KartBody, type Settings } from '../src/game/types';
 
 const body = (o: Partial<KartBody> = {}): KartBody => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, spin: 0, grounded: true, boost: 0, ...o });
@@ -315,4 +316,54 @@ describe('bots', () => {
       expect(still / ticks / 12).toBeLessThan(0.2);
     }, 60_000);
   }
+});
+
+describe('extra time and throws', () => {
+  const round = (scores: number[], more = {}) => {
+    const m = new Match({ ...DEFAULT_SETTINGS, minutes: 1, ...more }, 'gully', scores.map((_, slot) => ({ slot, team: (slot % 2) as 0 | 1 })));
+    scores.forEach((n, i) => { m.karts.get(i)!.score = n; });
+    m.timeLeft = 0.01;
+    return m;
+  };
+  it('a clear leader wins when the clock runs out', () => {
+    const m = round([3, 2, 1]);
+    m.step();
+    expect([m.over, m.extra]).toEqual([true, false]);
+  });
+  it('level leaders play on until the next point', () => {
+    const m = round([3, 3, 1]);
+    m.step();
+    expect([m.over, m.extra]).toEqual([false, true]);
+    expect(m.takeEvents().some((e) => e.t === 'extra')).toBe(true);
+    for (let i = 0; i < 60; i++) m.step();
+    expect(m.over).toBe(false);
+    m.karts.get(1)!.score++;
+    m.step();
+    expect(m.over).toBe(true);
+    expect(m.ranking()[0].slot).toBe(1);
+  });
+  it('extra time runs out once, and then it is a draw', () => {
+    const m = round([2, 2]);
+    let n = 0;
+    while (!m.over && n < 5000) { m.step(); n++; }
+    expect(n / 60).toBeCloseTo(30, 0);
+  });
+  it('teams that are level get extra time too', () => {
+    const m = round([1, 2, 2, 1], { teams: true });
+    m.step();
+    expect(m.extra).toBe(true);
+  });
+  it('a throw lands where the dotted line says', () => {
+    for (const pull of [0.2, 0.6, 1]) {
+      const m = new Match({ ...DEFAULT_SETTINGS }, 'maidan', [{ slot: 0, team: 0 }]), k = m.karts.get(0)!;
+      Object.assign(k, { x: 30, z: 30, y: 0, yaw: 0.6, vx: 4, vz: -5 });
+      const path = throwPath(m.arena, k, m.handling.radius, pull);
+      m.give(k, 'jack'); k.cooldown = 0; k.charge = pull - 0.001; k.fireHeld = true;
+      m.step(new Map([[0, { steer: 0, throttle: 0, fire: false }]]));
+      let t = m.things.find((x) => x.kind === 'jack')!;
+      expect(t).toBeTruthy();
+      for (let i = 0; i < 200 && t.stuck === -1; i++) { m.step(); t = m.things.find((x) => x.kind === 'jack') ?? t; }
+      expect(Math.hypot(t.x - path[path.length - 3], t.z - path[path.length - 1])).toBeLessThan(0.8);
+    }
+  });
 });

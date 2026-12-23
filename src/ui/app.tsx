@@ -83,9 +83,10 @@ export function App() {
 
   const inMatch = !!state && state.phase !== 'lobby' && !!state.arena;
   useEffect(() => {
-    const wide = innerWidth > innerHeight;
-    g.frame = room || screen === 'join' || screen === 'rivals' || screen === 'how' || screen === 'options' ? { side: wide ? 0.3 : 0, lift: wide ? 0 : -0.31, close: wide ? 1.2 : 1.6 }
-      : screen === 'garage' ? { side: wide ? 0.24 : 0, lift: wide ? 0 : -0.31, close: wide ? 0.92 : 1.5 } : { side: wide ? 0.2 : 0, lift: wide ? 0.04 : -0.1, close: wide ? 1 : 1.5 };
+    // Upright phones have the text under the kart. Everything wider has it on the left, and an upright tablet needs the kart further off to fit beside it.
+    const wide = innerWidth > innerHeight || innerWidth > 620, far = wide && innerWidth < innerHeight ? 1.7 : 1;
+    g.frame = room || screen === 'join' || screen === 'rivals' || screen === 'how' || screen === 'options' ? { side: wide ? 0.3 : 0, lift: wide ? 0 : -0.31, close: wide ? 1.2 * far : 1.6 }
+      : screen === 'garage' ? { side: wide ? (far > 1 ? 0.31 : 0.24) : 0, lift: wide ? 0 : -0.31, close: wide ? 0.92 * far : 1.5 } : { side: wide ? (far > 1 ? 0.24 : 0.2) : 0, lift: wide ? 0.04 : -0.1, close: wide ? far : 1.5 };
   });
 
   const named = (): Me => { const m = { ...me, name: me.name.trim() || 'Driver', lines: me.lines.filter((l) => l.trim()) }; g.me = m; return m; };
@@ -206,7 +207,7 @@ function Rivals({ me, onBack }: { me: Me; onBack: () => void }) {
 function HowTo({ onBack }: { onBack: () => void }) {
   return (
     <Panel wide title="How to play" onBack={onBack}>
-      <p className="note">Drive into a tiffin to get a weapon, then smash your friends. Lift off or steer the other way to end a slide, and use ramps and corners for cover.</p>
+      <p className="note">Drive into a tiffin to get a weapon, then smash your friends. Lift off or steer the other way to end a slide, and use ramps and corners for cover. If the clock runs out with the leaders level, there are 30 seconds of extra time and the next point wins. Whoever is well behind finds strong weapons a little more often.</p>
       <h2>Set up on one hotspot</h2>
       <ol className="steps">
         <li>One person turns on their phone's hotspot. That phone should host, because messages then travel the shortest way.</li>
@@ -216,9 +217,9 @@ function HowTo({ onBack }: { onBack: () => void }) {
       </ol>
       <h2>Controls</h2>
       <table className="table keys"><tbody>
-        <tr><td>Phone</td><td>Hold your left thumb down to go and slide it to steer. Right thumb fires. The arrow button brakes and reverses.</td></tr>
-        <tr><td>Keyboard</td><td>WASD or arrows to drive, Space to fire, H horn, M mirror, T chat</td></tr>
-        <tr><td>Gamepad</td><td>Left stick to steer, triggers for go and brake, A to fire</td></tr>
+        <tr><td>Phone</td><td>Hold your left thumb down to go and slide it to steer. Right thumb fires. The arrow button brakes and reverses. Hold the mirror to look back.</td></tr>
+        <tr><td>Keyboard</td><td>WASD or arrows to drive, Space to fire, Q to look back, H horn, M mirror, T chat</td></tr>
+        <tr><td>Gamepad</td><td>Left stick to steer, triggers for go and brake, A to fire, Y to look back</td></tr>
       </tbody></table>
       <h2>Weapons</h2>
       <ul className="weapons">{(Object.keys(WEAPON) as WeaponId[]).map((w) => <li key={w}><Icon n={w} s={30} /><span><b>{WEAPON[w].name}</b><small>{WEAPON[w].how}</small></span></li>)}</ul>

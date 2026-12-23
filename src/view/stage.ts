@@ -7,7 +7,8 @@ import type { Look } from '../net/protocol';
 import { Fx } from './fx';
 import { dispose, Geo } from './geo';
 import { KartModel, rambutan, setPaint, TEAM_HEX } from './kart';
-import { buildWorld, sky, type World } from './world';
+import { throwPath } from '../game/throw';
+import { buildWorld, fading, sky, type World } from './world';
 
 export interface StageDriver {
   slot: number;
@@ -39,6 +40,11 @@ export class Stage {
   /** How far back the camera sits, and whether it leans into turns. */
   view: 'near' | 'normal' | 'wide' = 'normal';
   tilt = true;
+  /** Looking back over the shoulder. */
+  behind = false;
+  private wasBehind = false;
+  /** Set while a throw is being held: how far it is pulled, 0 to 1, and how wide the kart is. */
+  aim: { pull: number; radius: number } | null = null;
   /** Twist: everyone else is only a shadow. */
   ghost = false;
   onSound: (kind: 'boom' | 'pick' | 'smash' | 'fire' | 'grab' | 'freeze' | 'flag', near: number, what?: string) => void = () => {};
@@ -80,7 +86,9 @@ export class Stage {
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     // The street never moves, so its shadows are drawn once per arena, not every frame.
     this.renderer.shadowMap.autoUpdate = false;
-    this.scene.add(this.camera, this.fx.root, this.sun, this.sun.target, this.hemi);
+    this.dots.frustumCulled = false;
+    this.dots.visible = this.spot.visible = false;
+    this.scene.add(this.dots, this.spot, this.camera, this.fx.root, this.sun, this.sun.target, this.hemi);
     this.sun.castShadow = true;
     const fine = matchMedia('(pointer: coarse)').matches ? 2048 : 4096;
     this.sun.shadow.mapSize.set(fine, fine);
@@ -88,7 +96,7 @@ export class Stage {
     this.sun.shadow.normalBias = 0.12;
     this.protos = makeThings();
     this.beam = beam('#ffd05c');
-    this.beam.visible = false;
+    this.beam.visible = this.dots.visible = this.spot.visible = false;
     this.scene.add(this.beam);
     const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
       uniforms: { t: { value: this.mirrorRT.texture } }, depthTest: false,
@@ -223,6 +231,7 @@ export class Stage {
     this.drawThings(f, t);
     this.drawCrates(f, a, t);
     this.drawFlags(f, a, t);
+    this.drawAim(a, f.karts.find((k) => k.slot === follow));
     if (f.crown && f.crown.holder < 0) {
       if (!this.crown) { this.crown = KartModel.crownMesh(); this.scene.add(this.crown); }
       this.crown.visible = true;
@@ -240,6 +249,25 @@ export class Stage {
   }
   /** Size of an ordinary kart: the tiny and big twists change it. */
   size0 = 1;
+
+  private dots = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.17, 1), new THREE.MeshBasicMaterial({ color: '#ffffff', fog: false }), 84);
+  private spot = new THREE.Group().add(
+    new THREE.Mesh(new THREE.CircleGeometry(1.75, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#2a1030', transparent: true, opacity: 0.5, depthWrite: false, fog: false })),
+    new THREE.Mesh(new THREE.RingGeometry(1.15, 1.6, 32).rotateX(-Math.PI / 2).translate(0, 0.03, 0), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.95, depthWrite: false, fog: false })));
+  private path: number[] = [];
+  /** A dotted line and a ring show where a throw will land if it is let go now. */
+  private drawAim(a: Arena, me: ViewKart | undefined) {
+    const on = !!this.aim && !!me?.alive;
+    this.dots.visible = this.spot.visible = on;
+    if (!on) return;
+    const p = throwPath(a, me!, this.aim!.radius, this.aim!.pull, this.path), n = Math.min(84, p.length / 3), m = new THREE.Matrix4();
+    for (let i = 0; i < n; i++) { const s = 1 - (i / n) * 0.35; m.makeScale(s, s, s).setPosition(p[i * 3], p[i * 3 + 1], p[i * 3 + 2]); this.dots.setMatrixAt(i, m); }
+    this.dots.count = n;
+    this.dots.instanceMatrix.needsUpdate = true;
+    const x = p[p.length - 3], z = p[p.length - 1], g = groundAt(a, x, z, p[p.length - 2] + 1);
+    this.spot.visible = g > -Infinity;
+    this.spot.position.set(x, g + 0.12, z);
+  }
 
   /** A small copy of the weapon for the back of the kart. */
   private gear(w: WeaponId): THREE.Object3D | null {
@@ -364,7 +392,8 @@ export class Stage {
     const swing = d * (1 - Math.exp(-dt * 5.2));
     this.camYaw += swing;
     const speed = Math.hypot(k.vx, k.vz), wide = this.camera.aspect > 1.2, far = { near: 0.78, normal: 1, wide: 1.32 }[this.view] * (k.roller ? 1.35 : Math.max(1, this.size0));
-    const full = ((wide ? 8.5 : 10.8) + speed * 0.05) * far, low = (wide ? 4.8 : 6.2) * far, sx = Math.sin(this.camYaw), sz = Math.cos(this.camYaw);
+    const full = ((wide ? 8.5 : 10.8) + speed * 0.05) * far, low = (wide ? 4.8 : 6.2) * far, look = this.camYaw + (this.behind ? Math.PI : 0), sx = Math.sin(look), sz = Math.cos(look);
+    if (this.behind !== this.wasBehind) { this.wasBehind = this.behind; this.camReady = false; }
     // With a wall behind the kart, look over it from higher up. Come closer only if that isn't enough.
     let up = low, room = 0;
     for (const lift of [0, 1.5, 3, 4.5]) {
@@ -389,13 +418,14 @@ export class Stage {
   }
 
   private render(me: ViewKart | undefined, dt: number) {
+    fading.value = 1;
     const r = this.renderer, size = this.size;
     r.setRenderTarget(null);
     r.setViewport(0, 0, size.x, size.y);
     r.render(this.scene, this.camera);
     if (this.mirror && me?.alive) {
-      // Half rate is plenty for a mirror and saves a phone real work.
-      if (this.frames % 2 === 0) {
+      // Half rate is plenty for a mirror and saves a phone real work. Simple graphics settle for a third.
+      if (this.frames % (this.quality === 'low' ? 3 : 2) === 0) {
         const fx = -Math.sin(me.yaw), fz = -Math.cos(me.yaw);
         this.back.position.set(me.x - fx * 1.4, me.y + 2, me.z - fz * 1.4);
         this.back.lookAt(me.x - fx * 14, me.y + 0.7, me.z - fz * 14);
@@ -426,6 +456,9 @@ export class Stage {
     }
   }
 
+  /** Where the kart in the menus stands. */
+  stand = { x: -9.5, z: 20.5 };
+
   /** Menu backdrop: one kart turning slowly in the street, set to one side so text has room. */
   showcase(look: Look, face: string, dt: number, side: number, lift: number, close = 1) {
     this.setArena('gully');
@@ -439,13 +472,14 @@ export class Stage {
     for (const p of this.poles ?? []) p.root.visible = false;
     k.model.root.visible = true;
     k.tag.visible = k.bar.visible = false;
-    const x = 11.5, z = 7.5, yaw = Math.PI * 0.86 + Math.sin(this.time * 0.45) * 0.5;
+    const { x, z } = this.stand, yaw = Math.PI * 0.86 + Math.sin(this.time * 0.45) * 0.5;
     k.model.carry('', () => null);
     k.model.pose({ x, y: 0, z, yaw, vx: 0, vz: 0, grounded: true, shield: false, star: false, boost: false, spikes: false, frozen: false, roller: false, ghost: false, crowned: false, scale: 1, groundY: 0, slope: 0, bank: 0 }, this.time, dt);
     this.drawCrates({ karts: [], things: [], crates: this.arena!.crates.map(() => true), crown: null, flags: null, timeLeft: 0, live: false }, this.arena!, this.time);
     this.fx.update(dt);
     this.world?.animate(this.time);
     const size = this.size;
+    fading.value = 0;
     this.camera.position.set(x + 1.6 * close, 1.75, z + 5.4 * close);
     this.camera.lookAt(x, 1.25, z);
     this.camera.fov = 50;
@@ -458,7 +492,7 @@ export class Stage {
   }
 
   /** Plays a celebration round the kart in the menu, so it can be tried before picking it. */
-  tryCheer(kind: number) { this.fx.cheer(kind, 11.5, 1.6, 7.5); }
+  tryCheer(kind: number) { this.fx.cheer(kind, this.stand.x, 1.6, this.stand.z); }
 
   event(e: GameEvent, f: Frame | null, me: number) {
     const at = (s: number) => f?.karts.find((k) => k.slot === s), my = at(me);
@@ -522,11 +556,12 @@ function nameTag(name: string, back: string): THREE.Sprite {
 /** The pickup: a steel lunch carrier with a marigold ring round it. */
 function tiffin(fake = false): THREE.BufferGeometry {
   const g = new Geo(), a = fake ? '#e9c9cf' : '#e4e9ee', b = fake ? '#c79aa6' : '#b3bfca';
-  for (let i = 0; i < 3; i++) g.tube(0.52, 0.52, 0.36, a, [0, 0.24 + i * 0.42, 0], undefined, 16).tube(0.56, 0.56, 0.06, b, [0, 0.44 + i * 0.42, 0], undefined, 16);
-  g.tube(0.3, 0.5, 0.16, a, [0, 1.38, 0], undefined, 16);
+  for (let i = 0; i < 3; i++) g.tube(0.52, 0.52, 0.36, a, [0, 0.24 + i * 0.42, 0], undefined, 12).tube(0.56, 0.56, 0.06, b, [0, 0.44 + i * 0.42, 0], undefined, 12);
+  g.tube(0.3, 0.5, 0.16, a, [0, 1.38, 0], undefined, 12);
   for (const x of [-0.6, 0.6]) g.box(0.08, 1.5, 0.16, b, [x, 0.85, 0]);
-  g.box(1.28, 0.1, 0.16, b, [0, 1.62, 0]).tube(0.09, 0.09, 0.5, fake ? '#7b3fc4' : '#e63b4e', [0, 1.68, 0], [0, 0, Math.PI / 2], 8);
-  for (let i = 0; i < 12; i++) { const t = (i / 12) * Math.PI * 2; g.ball(0.13, i % 2 ? '#ffb01f' : '#ff7a3d', [Math.cos(t) * 0.62, 0.86 + Math.sin(t * 2) * 0.05, Math.sin(t) * 0.62]); }
+  g.box(1.28, 0.1, 0.16, b, [0, 1.62, 0]).tube(0.09, 0.09, 0.5, fake ? '#7b3fc4' : '#e63b4e', [0, 1.68, 0], [0, 0, Math.PI / 2], 6);
+  // Marigolds round the middle. They are thumb-sized on screen, so the plainest ball will do.
+  for (let i = 0; i < 10; i++) { const t = (i / 10) * Math.PI * 2; g.ball(0.15, i % 2 ? '#ffb01f' : '#ff7a3d', [Math.cos(t) * 0.62, 0.86 + Math.sin(t * 2) * 0.05, Math.sin(t) * 0.62], undefined, 0); }
   return g.bake();
 }
 

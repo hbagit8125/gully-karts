@@ -171,6 +171,7 @@ describe('rooms', () => {
     a.send({ t: 'set', settings: { minutes: 1, rounds: 3 } });
     a.send({ t: 'start' });
     s.run(4500);
+    s.host.match!.karts.get(a.state.slot)!.score = 5; // Level leaders would get extra time.
     s.host.match!.timeLeft = 0.1;
     s.run(500);
     const c = s.join('Cyril', w);

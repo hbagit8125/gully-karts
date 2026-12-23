@@ -1,7 +1,7 @@
 /** Messages on the sure channel. They always arrive, in order, as JSON. */
 import type { ArenaId, GameEvent, Phase, Settings } from '../game/types';
 
-export const VERSION = 3;
+export const VERSION = 4;
 
 export interface Look {
   body: number;
