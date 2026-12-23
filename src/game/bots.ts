@@ -1,74 +1,8 @@
 /** Computer drivers. They find their way on a coarse grid and use the same controls as people. */
-import { groundAt, pushOut, type Arena } from './arena';
+import { groundAt } from './arena';
+import { nextStep } from './grid';
 import type { Match } from './match';
-import { DT, NO_INPUT, type Input, type Kart } from './types';
-
-const CELL = 2;
-const CLIMB = 0.9;
-
-interface Grid { n: number; half: number; h: Float32Array }
-const grids = new WeakMap<Arena, Grid>();
-
-function gridFor(a: Arena): Grid {
-  let g = grids.get(a);
-  if (g) return g;
-  const n = Math.ceil((a.half * 2) / CELL) + 2, half = (n * CELL) / 2;
-  const h = new Float32Array(n * n).fill(NaN);
-  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
-    const x = (i + 0.5) * CELL - half, z = (j + 0.5) * CELL - half;
-    const y = groundAt(a, x, z, 9);
-    if (y === -Infinity || y > 3.2) continue;
-    const p = { x, y, z };
-    if (pushOut(a, p, 1.1, 1.2)) continue;
-    // Keep a wheel's width away from any drop.
-    if ([[1.7, 0], [-1.7, 0], [0, 1.7], [0, -1.7]].some(([dx, dz]) => groundAt(a, x + dx, z + dz, y + 1) === -Infinity)) continue;
-    h[i * n + j] = y;
-  }
-  g = { n, half, h };
-  grids.set(a, g);
-  return g;
-}
-
-/** Next point to drive at on the way from one place to another, or null when there is no way. */
-export function nextStep(a: Arena, from: { x: number; y: number; z: number }, to: { x: number; z: number }, ahead = 4): { x: number; z: number } | null {
-  const g = gridFor(a), { n, half, h } = g;
-  const cell = (x: number, z: number) => {
-    const ci = Math.floor((x + half) / CELL), cj = Math.floor((z + half) / CELL);
-    let best = -1, bd = 1e9;
-    for (let i = ci - 2; i <= ci + 2; i++) for (let j = cj - 2; j <= cj + 2; j++) {
-      if (i < 0 || j < 0 || i >= n || j >= n || Number.isNaN(h[i * n + j])) continue;
-      const d = (i - ci) ** 2 + (j - cj) ** 2;
-      if (d < bd) { bd = d; best = i * n + j; }
-    }
-    return best;
-  };
-  const start = cell(from.x, from.z), goal = cell(to.x, to.z);
-  if (start < 0 || goal < 0) return null;
-  // Search back from the goal, so following "next" from the start leads there.
-  const next = new Int32Array(n * n).fill(-1);
-  const queue = new Int32Array(n * n);
-  let head = 0, tail = 0;
-  queue[tail++] = goal;
-  next[goal] = goal;
-  while (head < tail && next[start] < 0) {
-    const c = queue[head++], i = (c / n) | 0, j = c % n;
-    for (let k = 0; k < 8; k++) {
-      const di = [1, -1, 0, 0, 1, 1, -1, -1][k], dj = [0, 0, 1, -1, 1, -1, 1, -1][k];
-      const a2 = i + di, b2 = j + dj;
-      if (a2 < 0 || b2 < 0 || a2 >= n || b2 >= n) continue;
-      const m = a2 * n + b2;
-      if (next[m] >= 0 || Number.isNaN(h[m]) || h[c] - h[m] > CLIMB) continue;
-      if (k > 3 && (Number.isNaN(h[i * n + b2]) || Number.isNaN(h[a2 * n + j]))) continue;
-      next[m] = c;
-      queue[tail++] = m;
-    }
-  }
-  if (next[start] < 0) return null;
-  let c = start;
-  for (let s = 0; s < ahead && c !== goal; s++) c = next[c];
-  if (c === goal && groundAt(a, to.x, to.z, 9) > -Infinity) return { x: to.x, z: to.z };
-  return { x: (((c / n) | 0) + 0.5) * CELL - half, z: ((c % n) + 0.5) * CELL - half };
-}
+import { DT, NO_INPUT, NOBODY, type Input, type Kart } from './types';
 
 export class Bot {
   private think = 0;
@@ -77,6 +11,11 @@ export class Bot {
   private back = 0;
   private wobble: number;
   private trap = 0;
+  private side = 0;
+  /** Seconds spent circling a rival without getting a shot, and seconds left of driving off to try again. */
+  private dizzy = 0;
+  private off = 0;
+  private away: { x: number; z: number } | null = null;
 
   constructor(readonly slot: number, private skill = 0.7, private rand: () => number = Math.random) {
     this.wobble = rand() * 10;
@@ -84,13 +23,21 @@ export class Bot {
 
   input(m: Match): Input {
     const me = m.karts.get(this.slot);
-    if (!me || !me.alive) { this.aim = null; return NO_INPUT; }
+    if (!me || !me.alive || me.frozen > 0) { this.aim = null; this.stuck = 0; return NO_INPUT; }
     this.wobble += DT;
     this.think -= DT;
     const foe = this.nearestFoe(m, me);
+    const close = foe && Math.hypot(foe.x - me.x, foe.z - me.z) < 10 && Math.abs(turnTo(me, foe)) > 0.7;
+    this.dizzy = close ? this.dizzy + DT : Math.max(0, this.dizzy - DT);
+    this.off -= DT;
+    if (this.dizzy > 1.8) {
+      this.dizzy = 0;
+      this.off = 1.2 + this.rand() * 1.8;
+      this.away = m.arena.spawns[Math.floor(this.rand() * m.arena.spawns.length)];
+    }
     if (this.think <= 0) {
       this.think = 0.25 + this.rand() * 0.2;
-      const goal = this.goal(m, me, foe);
+      const goal = this.off > 0 && !me.star && !me.spikes && !me.roller ? this.away : this.goal(m, me, foe);
       this.aim = goal ? nextStep(m.arena, me, goal) : null;
     }
     const speed = Math.hypot(me.vx, me.vz);
@@ -98,23 +45,29 @@ export class Bot {
     if (this.stuck > 0.9) { this.back = 0.7; this.stuck = 0; }
     if (this.back > 0) {
       this.back -= DT;
-      return { steer: this.slot % 2 ? 1 : -1, throttle: -1, fire: false };
+      const s = this.side || (this.slot % 2 ? 1 : -1);
+      if (this.back <= 0) this.side = 0;
+      // Don't reverse off the other side.
+      const clear = groundAt(m.arena, me.x + Math.sin(me.yaw) * 3, me.z + Math.cos(me.yaw) * 3, me.y + 0.5) > -Infinity;
+      return { steer: s, throttle: clear ? -1 : 0, fire: false };
     }
     if (!this.aim) return { steer: 0, throttle: 0.5, fire: false };
     const err = turnTo(me, this.aim) + Math.sin(this.wobble * 1.7) * 0.12 * (1 - this.skill);
     const steer = Math.max(-1, Math.min(1, err * 2.4));
-    let throttle = Math.abs(err) > 1.2 ? 0.3 : Math.abs(err) > 0.6 ? 0.6 : 1;
+    let throttle = Math.abs(err) > 1.2 ? 0.35 : Math.abs(err) > 0.7 ? 0.65 : 1;
     // Lift off before a drop.
-    for (const t of [0.25, 0.45, 0.65]) {
-      if (me.grounded && groundAt(m.arena, me.x + me.vx * t, me.z + me.vz * t, me.y + 0.5) === -Infinity) { throttle = speed > 7 ? -1 : 0.3; break; }
+    for (const t of [0.25, 0.5, 0.75]) {
+      if (me.grounded && groundAt(m.arena, me.x + me.vx * t, me.z + me.vz * t, me.y + 0.5) === -Infinity) { throttle = speed > 2.5 ? -1 : 0.3; break; }
     }
+    // Nose already at the edge: back up and turn, instead of creeping over it.
+    if (me.grounded && speed < 6 && groundAt(m.arena, me.x - Math.sin(me.yaw) * 2.6, me.z - Math.cos(me.yaw) * 2.6, me.y + 0.5) === -Infinity) { this.back = 0.7; this.side = -Math.sign(err) || 1; }
     return { steer, throttle, fire: this.wantsToFire(m, me, foe) };
   }
 
   private nearestFoe(m: Match, me: Kart): Kart | null {
     let best: Kart | null = null, bd = 1e9;
     for (const k of m.karts.values()) {
-      if (k === me || !k.alive || (m.settings.mode === 'team' && k.team === me.team)) continue;
+      if (k === me || !k.alive || (m.settings.teams && k.team === me.team)) continue;
       const d = Math.hypot(k.x - me.x, k.z - me.z);
       if (d < bd) { bd = d; best = k; }
     }
@@ -122,36 +75,59 @@ export class Bot {
   }
 
   private goal(m: Match, me: Kart, foe: Kart | null): { x: number; z: number } | null {
+    const mode = m.settings.mode, far = (p: { x: number; z: number }) => Math.hypot(p.x - me.x, p.z - me.z);
+    const closest = <T extends { x: number; y: number; z: number }>(list: T[]) => list.reduce<T | null>((b, p) => (!b || far(p) + Math.abs(p.y - me.y) * 5 < far(b) + Math.abs(b.y - me.y) * 5 ? p : b), null);
+    if (me.star > 0 || me.spikes > 0 || me.roller > 0) return foe;
     if (m.crown && m.crown.holder !== me.slot && (m.crown.holder < 0 || me.weapon)) return m.crown;
-    if (!me.weapon && me.star <= 0) {
-      let best = null, bd = 1e9;
-      for (const c of m.crates) {
-        if (c.wait > 1) continue;
-        const d = Math.hypot(c.x - me.x, c.z - me.z) + Math.abs(c.y - me.y) * 5;
-        if (d < bd) { bd = d; best = c; }
-      }
-      if (best) return best;
+    if (m.flags) {
+      const own = m.flags[me.team], theirs = m.flags[1 - me.team], base = m.arena.bases[me.team];
+      if (theirs.holder === me.slot) return base;
+      // One in three stays back to look after their own flag.
+      if (!own.home && (own.holder < 0 || me.slot % 3 === 0 || me.weapon)) return own;
+      if (theirs.holder < 0 && (me.weapon || me.slot % 3)) return theirs;
     }
-    if (!foe) return null;
-    return { x: foe.x + foe.vx * 0.35, z: foe.z + foe.vz * 0.35 };
+    if (mode === 'roller') {
+      const boss = [...m.karts.values()].find((k) => k.roller > 0 && k !== me), key = m.things.find((t) => t.kind === 'key');
+      if (key) return key;
+      if (boss) {
+        // Run for whichever corner is furthest from the roller but not past it.
+        return m.arena.spawns.reduce((b, p) => { const v = Math.hypot(p.x - boss.x, p.z - boss.z) * 1.5 - far(p); return v > b.v ? { p, v } : b; }, { p: m.arena.spawns[0], v: -1e9 }).p;
+      }
+    }
+    const loot = mode === 'mango' || mode === 'laddu' ? closest(m.things.filter((t) => t.owner === NOBODY)) : null;
+    if (!me.weapon) {
+      const box = closest(m.crates.filter((c) => c.wait <= 1));
+      if (loot && (!box || far(loot) < far(box) * 1.5)) return loot;
+      if (box) return box;
+    }
+    if (loot) return loot;
+    return foe && { x: foe.x + foe.vx * 0.35, z: foe.z + foe.vz * 0.35 };
   }
 
   private wantsToFire(m: Match, me: Kart, foe: Kart | null): boolean {
-    if (!me.weapon || me.fireHeld && me.weapon !== 'rapid') return false;
-    if (me.weapon === 'mine' || me.weapon === 'fake') {
+    const w = me.weapon;
+    if (!w || me.star > 0 || me.spikes > 0) return false;
+    const d = foe ? Math.hypot(foe.x - me.x, foe.z - me.z) : 1e9;
+    // Already winding up a throw: let go once it will reach.
+    if (w === 'jack' && me.charge > 0) return me.charge < Math.max(0.05, Math.min(0.98, (d - 7) / 17));
+    if (me.fireHeld && w !== 'rapid' && w !== 'gun') return false;
+    if (w === 'mine' || w === 'fake') {
       this.trap -= DT;
       if (this.trap > 0) return false;
       this.trap = 0.8 + this.rand() * 2.2;
       return true;
     }
     if (!foe || foe.shield > 0) return false;
-    const d = Math.hypot(foe.x - me.x, foe.z - me.z);
-    if (me.weapon === 'star') return d < 22;
-    const lead = d / (me.weapon === 'coconut' ? 20 : 42);
+    if (w === 'star' || w === 'spikes') return d < 16;
+    if (w === 'gun') return d < 22;
+    if (w === 'crow') return d < 20 && this.rand() < 0.05;
+    const speed = { coconut: 17, jack: 16, gundu: 20, gola: 29 }[w as string] ?? 33, lead = d / speed;
     const off = Math.abs(turnTo(me, { x: foe.x + foe.vx * lead, z: foe.z + foe.vz * lead }));
-    if (this.rand() > this.skill * 0.35) return false;
-    if (me.weapon === 'coconut') return off < 0.16 && d > 13 && d < 23;
-    return off < 0.1 + 1.6 / Math.max(d, 4) && d < 34 && Math.abs(foe.y - me.y) < 2.5 && m.tick > 60;
+    if (this.rand() > this.skill * 0.35 || m.tick < 60) return false;
+    if (w === 'coconut') return off < 0.18 && d > 11 && d < 20;
+    if (w === 'jack') return off < 0.3 && d < 24;
+    if (w === 'gundu') return off < 0.35 && d > 9 && d < 40;
+    return off < 0.1 + 1.6 / Math.max(d, 4) && d < (w === 'gola' ? 20 : 34) && Math.abs(foe.y - me.y) < 2.5;
   }
 }
 
