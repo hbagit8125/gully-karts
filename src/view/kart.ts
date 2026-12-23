@@ -49,7 +49,7 @@ const gloss = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.
 const plain = new THREE.MeshLambertMaterial({ vertexColors: true });
 /** Lights on the kart itself, and what is left after a smash. */
 const lit = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
-const burnt = new THREE.MeshLambertMaterial({ color: '#2c2a2e' });
+const burnt = new THREE.MeshLambertMaterial({ color: '#5d5a63', emissive: '#1d1410' });
 /** Shown for a blink when a kart is hit. */
 const struck = new THREE.MeshBasicMaterial({ color: '#ffffff' });
 for (const m of [gloss, plain, lit, burnt, struck]) m.userData.shared = true;
