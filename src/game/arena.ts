@@ -129,7 +129,7 @@ function plaza(): Arena {
   const b = new Builder(), H = 58, UP = 3.6;
   b.box(0, 0, H * 2 + 4, H * 2 + 4, -2, 0, 'floor');
   for (const s of [-1, 1]) b.box(0, (H + 1) * s, H * 2 + 4, 2, 0, UP + 2, 'wall').box((H + 1) * s, 0, 2, H * 2, 0, UP + 2, 'wall');
-  b.mound(0, 0, 42, 20, 2.8, 'panel').put('circle', 0, 0, { v: 26 }).put('halo', 0, 0, { y: 13, s: 9 });
+  b.mound(0, 0, 42, 20, 2.8, 'panel').put('circle', 0, 0, { v: 52 }).put('halo', 0, 0, { y: 13, s: 9 });
   // Everything comes in pairs, turned half way round, so neither side has it better.
   for (const s of [-1, 1]) {
     const out = s > 0 ? S : N, side = s > 0 ? E : W, back = s > 0 ? W : E;
@@ -142,7 +142,7 @@ function plaza(): Arena {
     b.drum(53 * s, 53 * s, 7, UP, UP + 2.4, 'none').put('planter', 53 * s, 53 * s, { y: UP, s: 3.4 }).drum(-53 * s, 53 * s, 7, UP, UP + 2.4, 'none').put('planter', -53 * s, 53 * s, { y: UP, s: 3.4 });
     b.pad(-6 * s, 34 * s, out, 0, 14.5);
     b.pad(52 * s, 12 * s, s > 0 ? N : S).pad(-28 * s, 14 * s, side);
-    b.put('number', 40 * s, 0, { v: s > 0 ? 1 : 2, rot: s > 0 ? -W : W, s: 9 }).put('line', 46 * s, 0, { v: 60, rot: W }).put('gate', 0, 57.6 * s, { rot: s > 0 ? S : 0, s: 1 }).put('board', 57.6 * s, 0, { y: 5.6, rot: s > 0 ? W : E, text: s > 0 ? 'SKYLINE' : 'PLAZA' });
+    b.put('number', 40 * s, 0, { v: s > 0 ? 1 : 2, rot: s > 0 ? -W : W, s: 9 }).put('line', 46 * s, 0, { v: 60, rot: W }).put('gate', 0, 57.6 * s, { rot: s > 0 ? S : 0, s: 1 }).put('board', 57.6 * s, 0, { y: 5.6, rot: s > 0 ? E : W, text: s > 0 ? 'SKYLINE' : 'PLAZA' });
     b.crate(6 * s, 0, 2.8).crate(41 * s, 38 * s, UP).crate(-41 * s, 38 * s, UP).crate(34 * s, 50 * s, UP).crate(10 * s, 45 * s, UP).crate(-10 * s, 45 * s, UP).crate(0, 24 * s).crate(33 * s, 8 * s).crate(33 * s, -10 * s).crate(52 * s, 0).crate(18 * s, 38 * s).crate(52 * s, -18 * s);
     b.spawn(52 * s, 24 * s).spawn(-52 * s, 24 * s).spawn(40 * s, 0).spawn(17 * s, 28 * s).spawn(-14 * s, 26 * s).spawn(32 * s, 14 * s).spawn(46 * s, 42 * s, UP).spawn(-34 * s, 33 * s, UP);
   }

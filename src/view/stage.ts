@@ -2,13 +2,15 @@
 import * as THREE from 'three';
 import { ARENAS, groundAt, insideSolid, type Arena } from '../game/arena';
 import type { ArenaId, GameEvent, WeaponId } from '../game/types';
+import { WEAPONS } from '../game/weapons';
 import type { Frame, ViewKart } from '../net/client';
-import type { Look } from '../net/protocol';
+import { cleanLook, type Look } from '../net/protocol';
 import { Fx } from './fx';
 import { dispose, Geo } from './geo';
-import { KartModel, rambutan, setPaint, TEAM_HEX } from './kart';
+import { KartModel, setPaint, TEAM_HEX } from './kart';
 import { throwPath } from '../game/throw';
-import { buildWorld, fading, sky, type World } from './world';
+import { beam, crateMaterials, crateParts, makeMounts, makeThings, setThingLight } from './things';
+import { buildWorld, fading, sky, THEMES, type World } from './world';
 
 export interface StageDriver {
   slot: number;
@@ -20,10 +22,18 @@ export interface StageDriver {
 
 export interface MirrorBox { x: number; y: number; w: number; h: number }
 
-/** Size of the pickups. The decoy one has to match exactly. */
-const CRATE = 0.56;
+/** Where the sun stands, and how far round the camera moving shadows reach. */
+const SUN = new THREE.Vector3(-0.55, 0.95, 0.5).normalize(), REACH = 46;
+/** The camera stays with your own wreck this long before it shows who did it. */
+const WRECK_VIEW = 1.6;
+
+/** A smashed kart flying through the air. Only the picture: nobody can touch it. */
+interface Wreck { x: number; y: number; z: number; vx: number; vy: number; vz: number; yaw: number; wy: number; rx: number; rz: number; wx: number; wz: number; age: number; hops: number; scale: number }
 
 const v = new THREE.Vector3(), w = new THREE.Vector3();
+
+/** A kart on screen, with its name and health above it. */
+interface Shown { key: string; model: KartModel; tag: THREE.Sprite; bar: THREE.Sprite; back: THREE.Sprite; skid: number; was: boolean }
 
 export class Stage {
   readonly renderer: THREE.WebGLRenderer;
@@ -47,19 +57,22 @@ export class Stage {
   aim: { pull: number; radius: number } | null = null;
   /** Twist: everyone else is only a shadow. */
   ghost = false;
-  onSound: (kind: 'boom' | 'pick' | 'smash' | 'fire' | 'grab' | 'freeze' | 'flag', near: number, what?: string) => void = () => {};
+  onSound: (kind: 'boom' | 'pick' | 'smash' | 'fire' | 'grab' | 'freeze' | 'flag' | 'hit' | 'hurt' | 'bump', near: number, what?: string) => void = () => {};
 
   private world: World | null = null;
   private built = '';
   private arena: Arena | null = null;
-  private karts = new Map<number, { key: string; model: KartModel; tag: THREE.Sprite; bar: THREE.Sprite; skid: number }>();
+  private karts = new Map<number, Shown>();
+  private wrecks = new Map<number, Wreck>();
   private drivers = new Map<number, StageDriver>();
   private faces = new Map<string, HTMLImageElement>();
   private things = new Map<number, THREE.Object3D>();
   private crates: THREE.InstancedMesh | null = null;
+  private cores: THREE.InstancedMesh | null = null;
   private crateGlow: THREE.InstancedMesh | null = null;
-  private crown: THREE.Mesh | null = null;
+  private crown: THREE.Group | null = null;
   private protos: Record<string, THREE.Object3D>;
+  private mounts: Record<WeaponId, THREE.Object3D>;
   private poles: { root: THREE.Group; cloth: THREE.Mesh; beam: THREE.Mesh }[] | null = null;
   private beam: THREE.Mesh;
   private skyLight: THREE.WebGLRenderTarget | null = null;
@@ -72,30 +85,29 @@ export class Stage {
   private camPos = new THREE.Vector3();
   private camReady = false;
   private camDist = 6;
-  private watching = -1;
+  /** Who smashed the kart the camera rides with. */
+  watching = -1;
+  private deadFor = 0;
   private time = 0;
   private frames = 0;
   private slow = 0;
   private ratio = 1;
-  private sun = new THREE.DirectionalLight('#fff', 2.1);
-  private hemi = new THREE.HemisphereLight('#fff', '#fff', 2);
+  private sun = new THREE.DirectionalLight('#fff', 3.3);
+  private hemi = new THREE.HemisphereLight('#fff', '#fff', 1.5);
 
   constructor(readonly canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
-    // The street never moves, so its shadows are drawn once per arena, not every frame.
-    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
     this.dots.frustumCulled = false;
     this.dots.visible = this.spot.visible = false;
     this.scene.add(this.dots, this.spot, this.camera, this.fx.root, this.sun, this.sun.target, this.hemi);
     this.sun.castShadow = true;
-    const fine = matchMedia('(pointer: coarse)').matches ? 2048 : 4096;
-    this.sun.shadow.mapSize.set(fine, fine);
-    this.sun.shadow.bias = -0.0015;
-    this.sun.shadow.normalBias = 0.12;
+    this.sun.shadow.normalBias = 0.05;
     this.protos = makeThings();
-    this.beam = beam('#ffd05c');
+    this.mounts = makeMounts(this.protos);
+    this.beam = beam('#ffc22e');
     this.beam.visible = this.dots.visible = this.spot.visible = false;
     this.scene.add(this.beam);
     const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
@@ -119,42 +131,63 @@ export class Stage {
     if (this.arena?.id === id && this.built === this.quality) return;
     this.built = this.quality;
     if (this.world) dispose(this.world.root);
-    for (const m of [this.crates, this.crateGlow]) if (m) dispose(m);
+    for (const m of [this.crates, this.cores, this.crateGlow]) if (m) { m.removeFromParent(); m.geometry.dispose(); m.dispose(); }
+    this.wrecks.clear();
     for (const o of this.things.values()) o.removeFromParent();
     this.things.clear();
     this.fx.clear();
     this.camReady = false;
     const a = (this.arena = ARENAS[id]);
-    this.world = buildWorld(a, this.quality === 'high');
-    this.scene.add(this.world.root);
-    this.scene.fog = new THREE.Fog(a.sky.fog, 95, 340);
-    // Glossy karts mirror the sky of the place they are in. Every kart is rebuilt with the new paint.
+    const high = this.quality === 'high';
+    // Everything glossy mirrors the sky of the place it is in. Every kart is rebuilt with the new paint.
     this.skyLight?.dispose();
     this.skyLight = null;
-    if (this.quality === 'high') {
-      const maker = new THREE.PMREMGenerator(this.renderer), s = new THREE.Scene(), d = sky(a);
-      s.add(d, new THREE.Mesh(new THREE.CircleGeometry(400, 24).rotateX(-Math.PI / 2).translate(0, -12, 0), new THREE.MeshBasicMaterial({ color: a.sky.fog })));
-      this.skyLight = maker.fromScene(s, 0.03, 1, 1000);
+    if (high) {
+      const maker = new THREE.PMREMGenerator(this.renderer), s = new THREE.Scene(), d = sky(a), tone = this.renderer.toneMapping;
+      this.renderer.toneMapping = THREE.NoToneMapping;
+      s.add(d, new THREE.Mesh(new THREE.CircleGeometry(400, 24).rotateX(-Math.PI / 2).translate(0, -12, 0), new THREE.MeshBasicMaterial({ color: THEMES[id].floor })));
+      this.skyLight = maker.fromScene(s, 0.02, 1, 1000);
+      this.renderer.toneMapping = tone;
       maker.dispose();
       for (const o of [...s.children]) dispose(o);
     }
-    setPaint(this.quality === 'high', this.skyLight?.texture ?? null);
+    setPaint(high, this.skyLight?.texture ?? null);
+    setThingLight(this.skyLight?.texture ?? null);
+    this.world = buildWorld(a, high, this.skyLight?.texture ?? null);
+    this.scene.add(this.world.root);
+    this.scene.fog = new THREE.Fog(a.sky.fog, 110, 360);
+    this.fx.few = !high;
     for (const k of this.karts.values()) this.scrap(k);
     this.karts.clear();
     for (const f of this.poles ?? []) dispose(f.root);
     this.poles = null;
     if (this.crown) { this.crown.removeFromParent(); this.crown = null; }
-    this.hemi.color.set(a.sky.sun).lerp(new THREE.Color('#ffffff'), 0.5);
-    this.hemi.groundColor.set(a.sky.fog).multiplyScalar(0.75);
+    this.hemi.color.set(a.sky.top).lerp(new THREE.Color('#fffaf2'), 0.86);
+    this.hemi.groundColor.set(THEMES[id].floor).lerp(new THREE.Color('#ffffff'), 0.25);
+    this.hemi.intensity = high ? 1.35 : 2.3;
     this.sun.color.set(a.sky.sun);
-    this.sun.position.set(-82, 116, -90);
-    const c = this.sun.shadow.camera, r = a.half * 1.18;
+    // Good graphics draw shadows afresh every frame round the camera, so karts have real ones. Simple
+    // graphics draw the buildings' shadows once and leave karts with a soft patch.
+    const sh = this.sun.shadow, c = sh.camera, r = high ? REACH : a.half * 1.18;
     c.left = c.bottom = -r; c.right = c.top = r; c.near = 10; c.far = 340;
     c.updateProjectionMatrix();
+    sh.mapSize.set(high ? 2048 : 2048, high ? 2048 : 2048);
+    sh.bias = high ? -0.0004 : -0.0015;
+    sh.radius = high ? 2.4 : 1.5;
+    sh.map?.dispose();
+    sh.map = null;
+    this.sun.target.position.set(0, 0, 0);
+    this.sun.position.copy(SUN).multiplyScalar(170);
+    this.renderer.shadowMap.autoUpdate = high;
     this.renderer.shadowMap.needsUpdate = true;
-    this.crates = new THREE.InstancedMesh(tiffin(), new THREE.MeshLambertMaterial({ vertexColors: true }), a.crates.length);
-    this.crateGlow = new THREE.InstancedMesh(new THREE.RingGeometry(0.62, 0.78, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ffe08a', transparent: true, opacity: 0.75, depthWrite: false }), a.crates.length);
-    this.scene.add(this.crates, this.crateGlow);
+    const parts = crateParts(THEMES[id].light), mats = crateMaterials(), n = a.crates.length;
+    this.crates = new THREE.InstancedMesh(parts.frame, mats.frame, n);
+    this.cores = new THREE.InstancedMesh(parts.core, mats.core, n);
+    this.crates.castShadow = true;
+    this.crates.frustumCulled = this.cores.frustumCulled = false;
+    this.crateGlow = new THREE.InstancedMesh(new THREE.RingGeometry(0.72, 0.86, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: THEMES[id].light, transparent: true, opacity: 0.9, depthWrite: false, toneMapped: false }), n);
+    this.crateGlow.frustumCulled = false;
+    this.scene.add(this.crates, this.cores, this.crateGlow);
   }
 
   setDrivers(list: StageDriver[]) {
@@ -167,10 +200,10 @@ export class Stage {
     for (const [slot, k] of this.karts) if (!this.drivers.has(slot)) { this.scrap(k); this.karts.delete(slot); }
   }
 
-  private scrap(k: { model: KartModel; tag: THREE.Sprite; bar: THREE.Sprite }) {
+  private scrap(k: Shown) {
     k.model.dispose();
     k.tag.material.map?.dispose();
-    for (const s of [k.tag, k.bar]) { s.material.dispose(); s.removeFromParent(); }
+    for (const s of [k.tag, k.bar, k.back]) { s.material.dispose(); s.removeFromParent(); }
   }
 
   private kart(slot: number) {
@@ -182,10 +215,12 @@ export class Stage {
     if (k?.key !== key) {
       if (k) this.scrap(k);
       const model = new KartModel(slot, d.look, d.team, ready ? img! : null);
-      const tag = nameTag(d.name, d.team === null ? '#2b1030' : TEAM_HEX[d.team]);
-      const bar = new THREE.Sprite(new THREE.SpriteMaterial({ color: '#ff5f7e', depthTest: true, transparent: true, fog: false }));
-      this.scene.add(model.root, tag, bar);
-      k = { key, model, tag, bar, skid: 0 };
+      const tag = nameTag(d.name, d.team === null ? '#111b34' : TEAM_HEX[d.team]);
+      const flat = (color: string, opacity: number) => new THREE.Sprite(new THREE.SpriteMaterial({ color, opacity, transparent: true, fog: false, toneMapped: false }));
+      const bar = flat('#38e08a', 1), back = flat('#111b34', 0.75);
+      back.renderOrder = 5; bar.renderOrder = tag.renderOrder = 6;
+      this.scene.add(model.root, tag, back, bar);
+      k = { key, model, tag, bar, back, skid: 0, was: true };
       this.karts.set(slot, k);
     }
     return k;
@@ -209,25 +244,31 @@ export class Stage {
       const k = this.kart(s.slot);
       if (!k) continue;
       seen.add(s.slot);
-      const show = s.alive, mine = s.slot === follow, ghost = this.ghost && !mine && !s.frozen && !s.overdrive && !s.titan, size0 = s.titan ? 1 : this.size0;
-      k.model.root.visible = show;
-      k.tag.visible = k.bar.visible = show && !mine && !ghost;
-      if (!show) continue;
+      const mine = s.slot === follow, ghost = this.ghost && !mine && !s.frozen && !s.overdrive && !s.titan, size0 = s.titan ? 1 : this.size0, wreck = this.wrecks.get(s.slot);
+      k.model.root.visible = s.alive || !!wreck;
+      k.tag.visible = k.bar.visible = k.back.visible = s.alive && !mine && !ghost;
+      if (s.alive && !k.was) this.arrive(s, follow === s.slot);
+      k.was = s.alive;
+      if (!s.alive) { if (wreck) this.tumble(wreck, k.model, a, dt); continue; }
+      if (wreck) this.wrecks.delete(s.slot);
       const g = groundAt(a, s.x, s.z, s.y + 0.2), long = 0.9 * size0, side = 0.75 * size0;
       const fx = -Math.sin(s.yaw), fz = -Math.cos(s.yaw), h = (l: number, w: number) => groundAt(a, s.x + fx * l - fz * w, s.z + fz * l + fx * w, s.y + 0.6);
       const tip = (p: number, q: number, d: number) => { const e = Number.isFinite(p) && Number.isFinite(q) ? Math.atan2(p - q, d) : 0; return Math.abs(e) < 0.8 ? e : 0; };
-      k.model.carry(s.overdrive || s.blades ? '' : (s.weapon ?? ''), () => this.gear(s.weapon!));
+      k.model.carry(s.overdrive || s.blades ? '' : (s.weapon ?? ''), () => this.mounts[s.weapon!].clone());
       k.model.pose({ ...s, ghost, crowned: f.crown?.holder === s.slot, scale: size0, groundY: g, slope: tip(h(long, 0), h(-long, 0), long * 2), bank: tip(h(0, -side), h(0, side), -side * 2) }, t, dt);
-      const high = s.y + (s.titan ? 5.2 : 3.35 * size0);
+      const high = s.y + (s.titan ? 5 : 3.2 * size0), hp = Math.max(0.02, Math.min(1, s.hp / 100));
       k.tag.position.set(s.x, high, s.z);
       // Tags shrink as a kart comes close, so a passing name never covers the road, and grow a little far away.
-      const size = Math.max(0.28, Math.min(1.8, this.camera.position.distanceTo(k.tag.position) / 17));
-      k.tag.scale.set(3.4 * size, 0.77 * size, 1);
-      k.bar.position.set(s.x, high - 0.46 * size, s.z);
-      k.bar.scale.set(1.7 * size * Math.min(1, s.hp / 100), 0.13 * size, 1);
-      if (!ghost) this.trail(s, k, fx, fz, dt);
+      const size = Math.max(0.3, Math.min(1.9, this.camera.position.distanceTo(k.tag.position) / 17));
+      k.tag.scale.set(3.2 * size, 0.72 * size, 1);
+      k.back.position.set(s.x, high - 0.46 * size, s.z); k.bar.position.copy(k.back.position);
+      k.back.scale.set(1.86 * size, 0.24 * size, 1);
+      k.bar.scale.set(1.74 * size * hp, 0.13 * size, 1);
+      k.bar.center.set(0.5 / hp, 0.5); // shrinks towards the left
+      k.bar.material.color.set(hp > 0.5 ? '#38e08a' : hp > 0.25 ? '#ffb400' : '#ff3d4d');
+      if (!ghost) this.trail(s, k, fx, fz, g, dt);
     }
-    for (const [slot, k] of this.karts) if (!seen.has(slot)) k.model.root.visible = k.tag.visible = k.bar.visible = false;
+    for (const [slot, k] of this.karts) if (!seen.has(slot)) k.model.root.visible = k.tag.visible = k.bar.visible = k.back.visible = false;
     this.drawThings(f, t);
     this.drawCrates(f, a, t);
     this.drawFlags(f, a, t);
@@ -250,10 +291,11 @@ export class Stage {
   /** Size of an ordinary kart: the tiny and big twists change it. */
   size0 = 1;
 
-  private dots = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.17, 1), new THREE.MeshBasicMaterial({ color: '#ffffff', fog: false }), 84);
+  private dots = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.16, 1), new THREE.MeshBasicMaterial({ color: '#ffffff', fog: false, toneMapped: false }), 84);
+  /** Drawn at the real size of the impact area. */
   private spot = new THREE.Group().add(
-    new THREE.Mesh(new THREE.CircleGeometry(1.75, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#2a1030', transparent: true, opacity: 0.5, depthWrite: false, fog: false })),
-    new THREE.Mesh(new THREE.RingGeometry(1.15, 1.6, 32).rotateX(-Math.PI / 2).translate(0, 0.03, 0), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.95, depthWrite: false, fog: false })));
+    new THREE.Mesh(new THREE.CircleGeometry(1, 56).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ff5a1f', transparent: true, opacity: 0.22, depthWrite: false, fog: false, toneMapped: false })),
+    new THREE.Mesh(new THREE.RingGeometry(0.955, 1, 64).rotateX(-Math.PI / 2).translate(0, 0.02, 0), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.95, depthWrite: false, fog: false, toneMapped: false })));
   private path: number[] = [];
   /** A dotted line and a ring show where a throw will land if it is let go now. */
   private drawAim(a: Arena, me: ViewKart | undefined) {
@@ -267,26 +309,54 @@ export class Stage {
     const x = p[p.length - 3], z = p[p.length - 1], g = groundAt(a, x, z, p[p.length - 2] + 1);
     this.spot.visible = g > -Infinity;
     this.spot.position.set(x, g + 0.12, z);
+    const r = WEAPONS.sticky.blast!.r;
+    this.spot.scale.set(r, 1, r);
   }
 
-  /** A small copy of the weapon for the back of the kart. */
-  private gear(w: WeaponId): THREE.Object3D | null {
-    const p = this.protos[w === 'mg' ? 'bullet' : w];
-    if (!p) return null;
-    const m = p.clone();
-    m.scale.multiplyScalar({ rocket: 0.95, mg: 1.2, grenade: 0.75, mine: 0.6, decoy: 0.36, cannon: 0.5, sticky: 0.6, blades: 1.1, overdrive: 0.6 }[w as string] ?? 0.8);
-    return m;
+  /** A kart coming back: it drops in through a column of light. */
+  private arrive(s: ViewKart, mine: boolean) {
+    for (let i = 0; i < 16; i++) { const a = i * 2.4; this.fx.glow(s.x + Math.cos(a) * 1.4, s.y + (i % 6) * 0.7, s.z + Math.sin(a) * 1.4, { v: [0, 4, 0], life: 0.5, size: 0.9, c: i % 2 ? '#7deaff' : '#ffffff' }); }
+    if (mine) this.camReady = false;
+  }
+
+  /** Throws the wreck, bounces it, sets it down and burns it. */
+  private tumble(w: Wreck, model: KartModel, a: Arena, dt: number) {
+    w.age += dt;
+    w.vy -= 24 * dt;
+    const nx = w.x + w.vx * dt, nz = w.z + w.vz * dt;
+    if (insideSolid(a, nx, w.y + 0.7, nz)) { w.vx *= -0.35; w.vz *= -0.35; } else { w.x = nx; w.z = nz; }
+    w.y += w.vy * dt;
+    const g = groundAt(a, w.x, w.z, w.y + 0.6);
+    if (w.y <= g) {
+      w.y = g;
+      if (w.vy < -3 && w.hops < 3) {
+        w.hops++;
+        this.fx.cloud(w.x, g + 0.3, w.z, { spread: 2, life: 0.8, size: 1, grow: 2.4, a: 0.5, c: '#c3cbd9' });
+        for (let i = 0; i < 6; i++) this.fx.spark(w.x, g + 0.2, w.z, { spread: 5, v: [w.vx * 0.4, 3, w.vz * 0.4], life: 0.5, floor: g, c: '#ffc24a' });
+        w.vy *= -0.34;
+      } else w.vy = 0;
+      const drag = Math.exp(-dt * 5);
+      w.vx *= drag; w.vz *= drag; w.wy *= drag;
+      // Comes to rest on its wheels or on its roof, whichever is nearer.
+      const rest = (v: number) => Math.round(v / Math.PI) * Math.PI, ease = 1 - Math.exp(-dt * 11);
+      w.wx *= drag; w.wz *= drag;
+      w.rx += (rest(w.rx) - w.rx) * ease; w.rz += (rest(w.rz) - w.rz) * ease;
+    }
+    w.rx += w.wx * dt; w.rz += w.wz * dt; w.yaw += w.wy * dt;
+    model.wreck({ ...w, groundY: g, scale: w.scale });
+    if (Math.random() < dt * 34) this.fx.cloud(w.x, w.y + 0.9, w.z, { spread: 0.7, v: [0, 3, 0], life: 1.3, size: 0.7, grow: 1.8, a: 0.62, c: Math.random() < 0.6 ? '#262a36' : '#565d6e' });
+    if (w.age < 2.6 && Math.random() < dt * 42) this.fx.glow(w.x + (Math.random() - 0.5), w.y + 0.8, w.z + (Math.random() - 0.5), { v: [0, 2.4, 0], spread: 0.5, life: 0.4, size: 0.9, grow: -0.3, c: Math.random() < 0.5 ? '#ff7a1f' : '#ffb24a' });
   }
 
   private drawFlags(f: Frame, a: Arena, t: number) {
     if (!f.flags) { for (const p of this.poles ?? []) p.root.visible = false; return; }
     this.poles ??= f.flags.map((_, i) => {
       const g = new Geo(), root = new THREE.Group(), b = a.bases[i];
-      g.tube(0.07, 0.09, 3.4, '#f0e4ec', [0, 1.7, 0], undefined, 8).ball(0.14, '#ffc52e', [0, 3.45, 0], undefined, 2);
+      g.tube(0.07, 0.09, 3.4, '#f6f9fd', [0, 1.7, 0], undefined, 8).ball(0.14, TEAM_HEX[i], [0, 3.45, 0], undefined, 2);
       const mat = new THREE.MeshLambertMaterial({ vertexColors: true }), cloth = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 1.05, 6, 1).translate(0.92, 2.8, 0), new THREE.MeshLambertMaterial({ color: TEAM_HEX[i], side: THREE.DoubleSide }));
       root.add(new THREE.Mesh(g.bake(), mat), cloth);
       const ring = new Geo();
-      for (let k = 0; k < 16; k++) { const q = (k / 16) * Math.PI * 2; ring.box(1.36, 0.05, 0.5, k % 2 ? '#fff3e4' : TEAM_HEX[i], [Math.cos(q) * 3.3, 0.03, Math.sin(q) * 3.3], [0, -q + Math.PI / 2, 0]); }
+      for (let k = 0; k < 16; k++) { const q = (k / 16) * Math.PI * 2; ring.box(1.36, 0.05, 0.5, k % 2 ? '#ffffff' : TEAM_HEX[i], [Math.cos(q) * 3.3, 0.03, Math.sin(q) * 3.3], [0, -q + Math.PI / 2, 0]); }
       const base = new THREE.Mesh(ring.bake(), mat), light = beam(TEAM_HEX[i]);
       base.position.set(b.x, b.y, b.z);
       const all = new THREE.Group();
@@ -307,26 +377,28 @@ export class Stage {
     });
   }
 
-  private trail(s: ViewKart, k: { skid: number }, fx: number, fz: number, dt: number) {
-    const speed = Math.hypot(s.vx, s.vz), slide = Math.abs(s.vx * -fz + s.vz * fx);
+  private trail(s: ViewKart, k: Shown, fx: number, fz: number, ground: number, dt: number) {
+    const speed = Math.hypot(s.vx, s.vz), slide = Math.abs(s.vx * -fz + s.vz * fx), F = this.fx;
     k.skid -= dt;
-    // Exhaust while pulling away, and dust from the back wheels on grass and sand.
-    if (this.quality === 'high' && s.grounded && !s.frozen && speed < 9 && speed > 0.8 && Math.random() < dt * 22) { const e = Math.random() < 0.5 ? 0.3 : -0.3; this.fx.cloud(s.x - fx * 1.45 - fz * e, s.y + 1.15, s.z - fz * 1.45 + fx * e, { v: [s.vx * 0.5, 0.8, s.vz * 0.5], spread: 0.2, life: 0.7, size: 0.2, grow: 0.7, a: 0.4, c: '#cfc4d0' }); }
-    if (s.frozen && Math.random() < dt * 12) this.fx.puff(s.x, s.y + 1.2, s.z, { spread: 2, life: 0.6, size: 0.18, c: '#e9fbff' });
-    if (s.grounded && slide > 2.3 && speed > 5 && k.skid <= 0) {
-      k.skid = 0.032;
+    const wheel = (e: number, back = 0.9): [number, number] => [s.x - fx * back - fz * e, s.z - fz * back + fx * e];
+    if (s.frozen && Math.random() < dt * 12) F.puff(s.x, s.y + 1.2, s.z, { spread: 2, life: 0.6, size: 0.16, c: '#e9fbff' });
+    if (s.grounded && slide > 2.6 && speed > 5 && k.skid <= 0) {
+      k.skid = 0.03;
       for (const e of [-0.8, 0.8]) {
-        const x = s.x - fx * 0.9 - fz * e, z = s.z - fz * 0.9 + fx * e;
-        this.fx.skid(x, s.y, z, s.yaw);
-        if (this.quality === 'high' || Math.random() < 0.4) this.fx.cloud(x, s.y + 0.25, z, { v: [s.vx * 0.15, 0.7, s.vz * 0.15], spread: 0.5, life: 0.95, size: 0.55, grow: 1.7, a: 0.42, c: '#f1e8ea' });
+        const [x, z] = wheel(e);
+        F.skid(x, s.y, z, s.yaw);
+        if (!F.few || Math.random() < 0.4) F.cloud(x, s.y + 0.25, z, { v: [s.vx * 0.15, 0.7, s.vz * 0.15], spread: 0.5, life: 0.9, size: 0.5, grow: 1.8, a: Math.min(0.5, slide * 0.07), c: '#eef2f8' });
       }
     }
-    if (s.overdrive && Math.random() < dt * 40) this.fx.puff(s.x, s.y + 1, s.z, { spread: 3, life: 0.5, size: 0.24, c: ['#ffe08a', '#ff9db5', '#9af0e4'][Math.floor(Math.random() * 3)] });
-    if (s.hp < 35 && s.hp > 1 && Math.random() < dt * 14) this.fx.cloud(s.x - fx, s.y + 1, s.z - fz, { v: [0, 2.4, 0], spread: 0.5, life: 1, size: 0.5, grow: 1.3, a: 0.6, c: '#4a3a50' });
+    // Sparks say the drift has gone on long enough to pay out.
+    if (s.drift === 3) for (const e of [-0.8, 0.8]) if (Math.random() < dt * 50) { const [x, z] = wheel(e, 1); F.spark(x, s.y + 0.1, z, { v: [-fx * 6 + s.vx * 0.3, 2.5, -fz * 6 + s.vz * 0.3], spread: 2, life: 0.35, floor: ground, c: Math.random() < 0.5 ? '#7deaff' : '#ffffff' }); }
+    if (s.boost && Math.random() < dt * 60) { const [x, z] = wheel((Math.random() - 0.5) * 0.7, 1.7); F.glow(x, s.y + 0.6, z, { v: [s.vx * 0.4, 0, s.vz * 0.4], life: 0.25, size: 0.8, grow: -0.4, c: '#5fdcff' }); }
+    if (s.overdrive && Math.random() < dt * 50) F.glow(s.x, s.y + 0.9, s.z, { spread: 3, life: 0.4, size: 0.7, c: Math.random() < 0.5 ? '#ffb400' : '#ffe07a' });
+    if (s.hp < 40 && s.hp > 1 && Math.random() < dt * (s.hp < 20 ? 26 : 13)) { F.cloud(s.x - fx, s.y + 1, s.z - fz, { v: [s.vx * 0.2, 2.4, s.vz * 0.2], spread: 0.4, life: 1, size: 0.45, grow: 1.4, a: 0.6, c: '#343a49' }); if (s.hp < 20) F.glow(s.x - fx, s.y + 0.9, s.z - fz, { v: [s.vx * 0.5, 1.5, s.vz * 0.5], life: 0.3, size: 0.6, c: '#ff7a1f' }); }
   }
 
   private drawThings(f: Frame, t: number) {
-    const live = new Set<number>();
+    const live = new Set<number>(), F = this.fx;
     for (const s of f.things) {
       live.add(s.id);
       let o = this.things.get(s.id);
@@ -336,24 +408,27 @@ export class Stage {
         o.rotation.y = t * 1.8 + s.id;
         continue;
       }
-      const dx = s.x - o.position.x, dz = s.z - o.position.z, moved = dx * dx + dz * dz > 1e-5;
-      if (moved) o.rotation.y = Math.atan2(-dx, -dz);
+      const dx = s.x - o.position.x, dy = s.y - o.position.y, dz = s.z - o.position.z, flat = Math.hypot(dx, dz), moved = flat > 0.003;
+      if (moved) { o.rotation.order = 'YXZ'; o.rotation.y = Math.atan2(-dx, -dz); if (s.kind === 'rocket' || s.kind === 'bullet') o.rotation.x = Math.atan2(dy, flat); }
       o.position.set(s.x, s.y, s.z);
-      if (s.kind === 'rocket' || s.kind === 'cannon') {
-        if (s.kind === 'rocket') o.rotation.z = t * 9;
-        const big = s.kind === 'cannon' ? 1.9 : 1;
-        this.fx.puff(s.x, s.y, s.z, { spread: 0.4 * big, life: 0.18 * big, size: 0.3 * big, c: Math.random() < 0.5 ? '#ffb81f' : '#fff0b8' });
-        this.fx.cloud(s.x, s.y, s.z, { spread: 0.3, life: 0.7 * big, size: 0.5 * big, grow: 1.1 * big, a: 0.4, c: '#d8ccd6' });
-      } else if (s.kind === 'grenade') o.rotation.x = t * 8;
-      else if (s.kind === 'sticky') { if (moved) o.rotation.x = t * 5; else { o.scale.setScalar(1 + Math.max(0, Math.sin(t * 11)) * 0.14); if (Math.random() < 0.2) this.fx.puff(s.x, s.y + 0.9, s.z, { spread: 1.2, v: [0, 2, 0], life: 0.35, size: 0.14, c: '#ffe08a' }); } }
-      else if (s.kind === 'cryo') { o.rotation.x = t * 6; this.fx.cloud(s.x, s.y, s.z, { spread: 0.4, life: 0.5, size: 0.5, grow: 0.8, a: 0.5, c: '#e4f8ff' }); }
+      if (s.kind === 'rocket') {
+        o.rotation.z = t * 7;
+        F.glow(s.x, s.y, s.z, { life: 0.12, size: 0.9, c: '#ffb24a' });
+        F.cloud(s.x, s.y, s.z, { spread: 0.3, life: 0.8, size: 0.35, grow: 1.3, a: 0.5, c: '#dfe5ef' });
+      } else if (s.kind === 'cannon') {
+        o.rotation.x = t * 6;
+        F.glow(s.x, s.y, s.z, { spread: 0.6, life: 0.24, size: 1.9, c: '#ff7a1f' });
+        F.cloud(s.x, s.y, s.z, { spread: 0.6, life: 1, size: 0.9, grow: 1.8, a: 0.5, c: '#6b7284' });
+      } else if (s.kind === 'grenade') { o.rotation.x = t * 9; if (Math.random() < 0.4) F.cloud(s.x, s.y, s.z, { life: 0.4, size: 0.2, grow: 0.4, a: 0.35, c: '#c3cbd9' }); }
+      else if (s.kind === 'sticky') { if (moved) o.rotation.x = t * 5; else { o.rotation.x = 0; const k = Math.max(0, Math.sin(t * 13)); o.scale.setScalar(1 + k * 0.12); if (k > 0.96) F.glow(s.x, s.y + 0.3, s.z, { life: 0.12, size: 1.6, c: '#ff3d4d' }); } }
+      else if (s.kind === 'cryo') { o.rotation.z = t * 9; F.cloud(s.x, s.y, s.z, { spread: 0.4, life: 0.5, size: 0.4, grow: 0.9, a: 0.55, c: '#d8f6ff' }); F.glow(s.x, s.y, s.z, { life: 0.12, size: 0.9, c: '#46e6ff' }); }
       else if (s.kind === 'drone') {
         const foe = f.karts.reduce<ViewKart | null>((b, k) => (k.alive && k.slot !== s.owner && (!b || Math.hypot(k.x - s.x, k.z - s.z) < Math.hypot(b.x - s.x, b.z - s.z)) ? k : b), null);
         if (!moved && foe) o.rotation.y = Math.atan2(s.x - foe.x, s.z - foe.z);
-        const flap = Math.sin(t * 16) * 0.7;
-        o.children[1].rotation.z = flap; o.children[2].rotation.z = -flap;
-        o.position.y += Math.sin(t * 5) * 0.12;
-      } else if (s.kind === 'mine') { o.rotation.y = t * 7; if (Math.random() < 0.25) this.fx.puff(s.x + Math.cos(t * 7) * 0.6, s.y + 0.2, s.z + Math.sin(t * 7) * 0.6, { v: [Math.cos(t * 7) * 2, 1.5, Math.sin(t * 7) * 2], life: 0.3, size: 0.16, c: '#ffe08a' }); }
+        for (const c of o.children) if (c.userData.rotor) c.rotation.y = t * 40;
+        o.rotation.x = Math.sin(t * 2.1) * 0.08;
+        o.position.y += Math.sin(t * 3.4) * 0.12;
+      } else if (s.kind === 'mine' && Math.sin(t * 6 + s.id) > 0.97) F.glow(s.x, s.y + 0.3, s.z, { life: 0.16, size: 1.1, c: '#ff3d4d' });
     }
     for (const [id, o] of this.things) if (!live.has(id)) { o.removeFromParent(); this.things.delete(id); }
   }
@@ -362,11 +437,13 @@ export class Stage {
     const m = new THREE.Matrix4(), q = new THREE.Quaternion();
     a.crates.forEach((c, i) => {
       const on = f.crates[i] ? 1 : 0;
-      q.setFromAxisAngle(w.set(0, 1, 0), t * 1.3 + i);
-      this.crates!.setMatrixAt(i, m.compose(v.set(c.x, c.y + 0.4 + Math.sin(t * 2.2 + i) * 0.1, c.z), q, w.set(on * CRATE, on * CRATE, on * CRATE)));
+      q.setFromAxisAngle(w.set(0, 1, 0), t * 1.2 + i);
+      m.compose(v.set(c.x, c.y + 0.86 + Math.sin(t * 2.2 + i) * 0.1, c.z), q, w.set(on, on, on));
+      this.crates!.setMatrixAt(i, m);
+      this.cores!.setMatrixAt(i, m);
       this.crateGlow!.setMatrixAt(i, m.makeScale(on, on, on).setPosition(c.x, c.y + 0.06, c.z));
     });
-    this.crates!.instanceMatrix.needsUpdate = this.crateGlow!.instanceMatrix.needsUpdate = true;
+    this.crates!.instanceMatrix.needsUpdate = this.cores!.instanceMatrix.needsUpdate = this.crateGlow!.instanceMatrix.needsUpdate = true;
   }
 
   /** How far back the camera can sit at this height before a wall gets between it and the kart. */
@@ -380,16 +457,22 @@ export class Stage {
   }
 
   private chase(f: Frame, follow: number, dt: number) {
-    let k = f.karts.find((o) => o.slot === follow);
-    if (k && !k.alive) k = f.karts.find((o) => o.slot === this.watching && o.alive) ?? k;
-    else this.watching = -1;
+    const mine = f.karts.find((o) => o.slot === follow), wreck = this.wrecks.get(follow);
+    let k: { x: number; y: number; z: number; yaw: number; vx: number; vz: number; boost: boolean; titan: boolean } | undefined = mine;
+    if (mine && !mine.alive) {
+      this.deadFor += dt;
+      const foe = this.deadFor > WRECK_VIEW ? f.karts.find((o) => o.slot === this.watching && o.alive && o.slot !== follow) : undefined;
+      // Slowly round the wreck, then over to whoever did it.
+      if (foe) k = foe;
+      else if (wreck) k = { ...wreck, yaw: this.camYaw + dt * 1.6, vx: 0, vz: 0, boost: false, titan: false };
+    } else { this.watching = -1; this.deadFor = 0; }
     if (!k) return;
     let d = k.yaw - this.camYaw;
     while (d > Math.PI) d -= Math.PI * 2;
     while (d < -Math.PI) d += Math.PI * 2;
     if (!this.camReady || Math.abs(d) > 2.6) { this.camYaw = k.yaw; d = 0; }
     // The camera swings round a little after the kart, so a drift shows as a drift.
-    const swing = d * (1 - Math.exp(-dt * 5.2));
+    const swing = d * (1 - Math.exp(-dt * 6.4));
     this.camYaw += swing;
     const speed = Math.hypot(k.vx, k.vz), wide = this.camera.aspect > 1.2, far = { near: 0.78, normal: 1, wide: 1.32 }[this.view] * (k.titan ? 1.35 : Math.max(1, this.size0));
     const full = ((wide ? 8.5 : 10.8) + speed * 0.05) * far, low = (wide ? 4.8 : 6.2) * far, look = this.camYaw + (this.behind ? Math.PI : 0), sx = Math.sin(look), sz = Math.cos(look);
@@ -407,19 +490,21 @@ export class Stage {
     if (!this.camReady) this.camPos.copy(v);
     else { this.camPos.x = v.x; this.camPos.z = v.z; this.camPos.y += (v.y - this.camPos.y) * (1 - Math.exp(-dt * 7)); }
     this.camReady = true;
-    const sh = this.fx.shake * this.fx.shake * 0.55;
-    this.camera.position.set(this.camPos.x + (Math.random() - 0.5) * sh, this.camPos.y + (Math.random() - 0.5) * sh, this.camPos.z + (Math.random() - 0.5) * sh);
+    // Shakes come from slow waves, not noise, so they read as weight and not as stutter.
+    const sh = this.fx.shake * this.fx.shake * 0.42, tt = this.time, K = this.fx.kick;
+    this.camera.position.set(this.camPos.x + Math.sin(tt * 47) * sh + K.x, this.camPos.y + Math.sin(tt * 61 + 1) * sh + K.y, this.camPos.z + Math.sin(tt * 53 + 2) * sh + K.z);
     this.camera.lookAt(k.x - sx * 3.4, k.y + 0.9 + (this.camPos.y - k.y - up) * 0.3, k.z - sz * 3.4);
     const lean = this.tilt && dt > 0 ? Math.max(-0.05, Math.min(0.05, (swing / dt) * speed * 0.0013)) : 0;
     this.camRoll += (lean - this.camRoll) * (1 - Math.exp(-dt * 4));
     this.camera.rotateZ(this.camRoll);
-    const fov = (wide ? 56 : 68) + Math.min(6, speed * 0.32) + (k.boost ? 5 : 0);
+    const fov = (wide ? 56 : 68) + Math.min(6, speed * 0.32) + (k.boost ? 8 : 0);
     if (Math.abs(this.camera.fov - fov) > 0.05) { this.camera.fov += (fov - this.camera.fov) * (1 - Math.exp(-dt * 5)); this.camera.updateProjectionMatrix(); }
   }
 
   private render(me: ViewKart | undefined, dt: number) {
     fading.value = 1;
     const r = this.renderer, size = this.size;
+    if (this.renderer.shadowMap.autoUpdate) this.aimSun(me ? w.set(me.x, me.y, me.z) : w.copy(this.camera.position));
     r.setRenderTarget(null);
     r.setViewport(0, 0, size.x, size.y);
     r.render(this.scene, this.camera);
@@ -456,8 +541,16 @@ export class Stage {
     }
   }
 
+  /** Keeps the moving shadows centred on the action. It steps by whole dots of the shadow picture, so edges don't crawl. */
+  private aimSun(at: THREE.Vector3) {
+    const dot = (REACH * 2) / this.sun.shadow.mapSize.x, right = new THREE.Vector3(0, 1, 0).cross(SUN).normalize(), up = SUN.clone().cross(right);
+    const a = Math.round(at.dot(right) / dot) * dot, b = Math.round(at.dot(up) / dot) * dot, c = at.dot(SUN);
+    this.sun.target.position.set(0, 0, 0).addScaledVector(right, a).addScaledVector(up, b).addScaledVector(SUN, c);
+    this.sun.position.copy(this.sun.target.position).addScaledVector(SUN, 120);
+  }
+
   /** Where the kart in the menus stands. */
-  stand = { x: -9.5, z: 20.5 };
+  stand = { x: 0, y: 2.8, z: 0 };
 
   /** Menu backdrop: one kart turning slowly in the street, set to one side so text has room. */
   showcase(look: Look, face: string, dt: number, side: number, lift: number, close = 1) {
@@ -465,23 +558,26 @@ export class Stage {
     this.time += dt;
     this.setDrivers([{ slot: 0, name: 'You', look, team: null, face }]);
     const k = this.kart(0)!;
-    for (const [s, o] of this.karts) if (s !== 0) o.model.root.visible = o.tag.visible = o.bar.visible = false;
+    for (const [s, o] of this.karts) if (s !== 0) o.model.root.visible = o.tag.visible = o.bar.visible = o.back.visible = false;
     for (const o of this.things.values()) o.visible = false;
     if (this.crown) this.crown.visible = false;
+    this.wrecks.clear();
     this.beam.visible = false;
     for (const p of this.poles ?? []) p.root.visible = false;
     k.model.root.visible = true;
-    k.tag.visible = k.bar.visible = false;
-    const { x, z } = this.stand, yaw = Math.PI * 0.86 + Math.sin(this.time * 0.45) * 0.5;
+    k.tag.visible = k.bar.visible = k.back.visible = false;
+    k.was = true;
+    const { x, y, z } = this.stand, yaw = Math.PI * 0.86 + Math.sin(this.time * 0.45) * 0.5;
     k.model.carry('', () => null);
-    k.model.pose({ x, y: 0, z, yaw, vx: 0, vz: 0, grounded: true, shield: false, overdrive: false, boost: false, blades: false, frozen: false, titan: false, ghost: false, crowned: false, scale: 1, groundY: 0, slope: 0, bank: 0 }, this.time, dt);
+    k.model.pose({ x, y, z, yaw, vx: 0, vz: 0, grounded: true, shield: false, overdrive: false, boost: false, blades: false, frozen: false, titan: false, ghost: false, crowned: false, drift: 0, scale: 1, groundY: y, slope: 0, bank: 0 }, this.time, dt);
     this.drawCrates({ karts: [], things: [], crates: this.arena!.crates.map(() => true), crown: null, flags: null, timeLeft: 0, live: false }, this.arena!, this.time);
     this.fx.update(dt);
     this.world?.animate(this.time);
     const size = this.size;
     fading.value = 0;
-    this.camera.position.set(x + 1.6 * close, 1.75, z + 5.4 * close);
-    this.camera.lookAt(x, 1.25, z);
+    this.camera.position.set(x + 1.6 * close, y + 1.75, z + 5.4 * close);
+    this.camera.lookAt(x, y + 1.25, z);
+    this.aimSun(w.set(x, y, z));
     this.camera.fov = 50;
     this.camera.setViewOffset(size.x, size.y, -size.x * side, -size.y * lift, size.x, size.y);
     this.renderer.setRenderTarget(null);
@@ -492,32 +588,112 @@ export class Stage {
   }
 
   /** Plays a celebration round the kart in the menu, so it can be tried before picking it. */
-  tryCheer(kind: number) { this.fx.cheer(kind, this.stand.x, 1.6, this.stand.z); }
+  tryCheer(kind: number) { this.fx.cheer(kind, this.stand.x, this.stand.y + 1.6, this.stand.z); }
 
   event(e: GameEvent, f: Frame | null, me: number) {
-    const at = (s: number) => f?.karts.find((k) => k.slot === s), my = at(me);
-    const near = (x: number, z: number) => (my ? Math.max(0, 1 - Math.hypot(x - my.x, z - my.z) / 45) : 0.5);
+    const at = (s: number) => f?.karts.find((k) => k.slot === s), my = at(me), F = this.fx;
+    const near = (x: number, z: number) => (my ? Math.max(0, 1 - Math.hypot(x - my.x, z - my.z) / 48) : 0.5);
     if (e.t === 'boom') {
-      const n = near(e.x, e.z);
-      this.fx.boom(e.x, e.y, e.z, e.r);
-      this.fx.shake = Math.min(1, this.fx.shake + n * n * 0.9);
-      this.onSound('boom', n);
+      const n = near(e.x, e.z), g = this.arena ? groundAt(this.arena, e.x, e.z, e.y + 0.6) : e.y;
+      F.boom(e.x, e.y, e.z, e.r, g);
+      F.shake = Math.min(1, F.shake + n * n * (0.45 + e.r * 0.09));
+      if (my) { const d = Math.hypot(my.x - e.x, my.z - e.z) || 1; if (d < 20) F.kick.set((my.x - e.x) / d, 0.3, (my.z - e.z) / d).multiplyScalar(Math.max(0, 1 - d / 20) * 0.9); }
+      this.onSound('boom', n, e.how);
     } else if (e.t === 'smash') {
       const k = at(e.to);
       if (k) {
-        for (let i = 0; i < 22; i++) this.fx.puff(k.x, k.y + 0.8, k.z, { spread: 7, v: [0, 6, 0], g: 20, life: 1.1, size: 0.3, c: ['#33203c', '#ffb81f', '#e63b4e', '#cdbfce'][i % 4] });
-        if (e.how !== 'fall') this.fx.boom(k.x, k.y, k.z, 2.6);
+        if (e.how === 'fall') F.cloud(k.x, k.y + 2, k.z, { spread: 2, life: 1, size: 2, grow: 4, a: 0.6, c: '#ffffff' });
+        else {
+          const push = Math.hypot(e.dx, e.dz) > 0.1 ? 8 : 3, r = () => (Math.random() - 0.5) * 2;
+          this.wrecks.set(e.to, { x: k.x, y: k.y + 0.2, z: k.z, vx: k.vx * 0.5 + e.dx * push + r(), vy: 9.5 + Math.random() * 2, vz: k.vz * 0.5 + e.dz * push + r(), yaw: k.yaw, wy: r() * 5, rx: 0, rz: 0, wx: r() * 7, wz: (Math.random() < 0.5 ? -1 : 1) * (4 + Math.random() * 5), age: 0, hops: 0, scale: this.size0 });
+          F.glow(k.x, k.y + 0.8, k.z, { life: 0.16, size: 7, c: '#ffe3ae' });
+          for (let i = 0; i < 9; i++) F.glow(k.x, k.y + 0.7, k.z, { spread: 6, v: [0, 3, 0], life: 0.3 + Math.random() * 0.2, size: 1.5, grow: 1.4, c: i % 2 ? '#ff7a1f' : '#ffb24a' });
+          for (let i = 0; i < 26; i++) F.spark(k.x, k.y + 0.8, k.z, { spread: 11, v: [e.dx * 5, 7, e.dz * 5], life: 0.8, floor: k.y, c: i % 3 ? '#ffc24a' : '#ffffff' });
+          for (let i = 0; i < 12; i++) F.puff(k.x, k.y + 0.8, k.z, { spread: 7, v: [e.dx * 4, 8, e.dz * 4], g: 22, life: 1.2, size: 0.26, floor: k.y, c: ['#232b3d', '#8a93a6', '#ff5a1f'][i % 3] });
+        }
         this.onSound('smash', near(k.x, k.z));
       }
       const by = at(e.by), who = this.drivers.get(e.by);
-      if (by && who) this.fx.cheer(who.look.cheer, by.x, by.y + 1.5, by.z, this.quality === 'low');
-      if (e.to === me) { this.watching = e.by; this.fx.shake = 1; }
-    } else if (e.t === 'pick') { const k = at(e.slot); if (k) this.onSound('pick', e.slot === me ? 1 : near(k.x, k.z) * 0.3); }
-    else if (e.t === 'fire') { const k = at(e.slot); if (k) this.onSound('fire', e.slot === me ? 1 : near(k.x, k.z) * 0.5, e.weapon); }
-    else if (e.t === 'grab') { const k = at(e.slot); if (k) { for (let i = 0; i < 8; i++) this.fx.puff(k.x, k.y + 1, k.z, { spread: 3, v: [0, 3, 0], g: 8, life: 0.5, size: 0.18, c: e.kind === 'key' ? '#ffe08a' : i % 2 ? '#ffb01f' : '#fff3c4' }); this.onSound('grab', e.slot === me ? 1 : near(k.x, k.z) * 0.25, e.kind); } }
-    else if (e.t === 'freeze') { const k = at(e.slot); if (k) { for (let i = 0; i < 16; i++) this.fx.puff(k.x, k.y + 1, k.z, { spread: 5, v: [0, 3, 0], g: 9, life: 0.7, size: 0.24, c: i % 2 ? '#d5f5ff' : '#8fd8f2' }); this.onSound('freeze', near(k.x, k.z)); } }
-    else if (e.t === 'flag') { const k = at(e.slot); this.onSound('flag', 1, e.what); if (e.what === 'scored' && k) this.fx.cheer(this.drivers.get(e.slot)?.look.cheer ?? 0, k.x, k.y + 2, k.z); }
-    else if (e.t === 'hit' && e.to === me) this.fx.shake = Math.min(1, this.fx.shake + e.dmg / 90);
+      if (by && who) F.cheer(who.look.cheer, by.x, by.y + 1.5, by.z, F.few);
+      if (e.to === me) { this.watching = e.by; F.shake = 1; }
+    } else if (e.t === 'hit') {
+      const k = at(e.to);
+      if (!k) return;
+      this.karts.get(e.to)?.model.flash();
+      for (let i = 0; i < Math.min(12, 3 + e.dmg / 8); i++) F.spark(k.x - e.dx * 0.8, k.y + 0.9, k.z - e.dz * 0.8, { spread: 4, v: [-e.dx * 3, 3, -e.dz * 3], life: 0.3, floor: k.y, c: i % 2 ? '#ffc24a' : '#ffffff' });
+      if (e.to === me) { F.shake = Math.min(1, F.shake + e.dmg / 80); F.kick.set(e.dx, 0, e.dz).multiplyScalar(Math.min(1, e.dmg / 50)); }
+      if (e.to === me || e.by === me) this.onSound(e.to === me ? 'hurt' : 'hit', Math.min(1, 0.4 + e.dmg / 70));
+    } else if (e.t === 'bump') {
+      const a = at(e.a), b = at(e.b);
+      if (!a || !b) return;
+      const x = (a.x + b.x) / 2, z = (a.z + b.z) / 2, mine = e.a === me || e.b === me;
+      for (let i = 0; i < Math.min(16, e.v); i++) F.spark(x, a.y + 0.6, z, { spread: 5, v: [0, 3, 0], life: 0.4, floor: a.y, c: i % 2 ? '#ffc24a' : '#ffffff' });
+      if (e.v > 7) F.cloud(x, a.y + 0.5, z, { spread: 1.5, life: 0.5, size: 0.6, grow: 1.6, a: 0.4, c: '#eef2f8' });
+      if (mine) F.shake = Math.min(1, F.shake + e.v / 26);
+      this.onSound('bump', (mine ? 1 : near(x, z) * 0.5) * Math.min(1, e.v / 14));
+    } else if (e.t === 'pick') {
+      const k = at(e.slot);
+      if (!k) return;
+      for (let i = 0; i < 14; i++) F.spark(k.x, k.y + 1, k.z, { spread: 4, v: [k.vx * 0.6, 4, k.vz * 0.6], g: 8, life: 0.5, c: i % 2 ? '#ffffff' : THEMES[this.arena!.id].light });
+      F.glow(k.x, k.y + 1, k.z, { life: 0.2, size: 3.4, c: THEMES[this.arena!.id].light });
+      this.onSound('pick', e.slot === me ? 1 : near(k.x, k.z) * 0.3);
+    } else if (e.t === 'fire') {
+      const k = at(e.slot);
+      if (!k) return;
+      const fx = -Math.sin(k.yaw), fz = -Math.cos(k.yaw), gun = e.weapon === 'mg' || e.weapon === 'turret', big = e.weapon === 'cannon';
+      if (WEAPONS[e.weapon].hit || e.weapon === 'grenade' || e.weapon === 'cryo') {
+        const x = k.x + fx * 1.5, y = k.y + 1.35, z = k.z + fz * 1.5;
+        F.glow(x, y, z, { v: [k.vx, 0, k.vz], life: 0.07, size: gun ? 1.1 : big ? 4 : 2, c: e.weapon === 'cryo' ? '#8fefff' : '#ffd27a' });
+        if (!gun) for (let i = 0; i < (big ? 8 : 4); i++) F.cloud(x, y, z, { v: [k.vx * 0.5 - fx * 2, 0.6, k.vz * 0.5 - fz * 2], spread: big ? 2 : 1, life: 0.6, size: 0.5, grow: 1.4, a: 0.45, c: '#dfe5ef' });
+        else if (Math.random() < 0.6) F.spark(k.x + fz * 0.3, k.y + 1.3, k.z - fx * 0.3, { v: [fz * 3 + k.vx, 3, -fx * 3 + k.vz], life: 0.5, size: 0.04, floor: k.y, c: '#e0a84a' });
+        if (e.slot === me && !gun) F.kick.set(-fx, 0.1, -fz).multiplyScalar(big ? 1.1 : 0.4);
+      }
+      this.onSound('fire', e.slot === me ? 1 : near(k.x, k.z) * 0.5, e.weapon);
+    } else if (e.t === 'grab') { const k = at(e.slot); if (k) { for (let i = 0; i < 8; i++) F.spark(k.x, k.y + 1, k.z, { spread: 3, v: [k.vx * 0.6, 4, k.vz * 0.6], life: 0.5, c: e.kind === 'key' ? '#ff7a1f' : e.kind === 'cell' ? '#7dff5a' : '#ffb400' }); this.onSound('grab', e.slot === me ? 1 : near(k.x, k.z) * 0.25, e.kind); } }
+    else if (e.t === 'freeze') { const k = at(e.slot); if (k) { for (let i = 0; i < 18; i++) F.puff(k.x, k.y + 1, k.z, { spread: 5, v: [0, 3, 0], g: 9, life: 0.7, size: 0.2, c: i % 2 ? '#e4f8ff' : '#8fdcf5' }); F.glow(k.x, k.y + 1, k.z, { life: 0.3, size: 5, c: '#46e6ff' }); this.onSound('freeze', near(k.x, k.z)); } }
+    else if (e.t === 'flag') { const k = at(e.slot); this.onSound('flag', 1, e.what); if (e.what === 'scored' && k) F.cheer(this.drivers.get(e.slot)?.look.cheer ?? 0, k.x, k.y + 2, k.z); }
+  }
+
+  /** Where a point of the arena is on screen, or null when it is out of sight. */
+  projectPoint(x: number, y: number, z: number): { x: number; y: number } | null {
+    v.set(x, y, z).project(this.camera);
+    if (v.z > 1 || Math.abs(v.x) > 1.1 || Math.abs(v.y) > 1.1) return null;
+    const s = this.size;
+    return { x: ((v.x + 1) / 2) * s.x, y: ((1 - v.y) / 2) * s.y };
+  }
+
+  private studio: { scene: THREE.Scene; cam: THREE.PerspectiveCamera; rt: THREE.WebGLRenderTarget; out: HTMLCanvasElement } | null = null;
+  /** A small picture of a kart, or one part of it, for the garage. */
+  thumb(look: Partial<Look>, part: 'kart' | 'head' | 'wheel' | 'top'): string {
+    const W = 176, H = 132;
+    if (!this.studio) {
+      const scene = new THREE.Scene(), sun = new THREE.DirectionalLight('#ffffff', 2.6), rt = new THREE.WebGLRenderTarget(W * 2, H * 2, { samples: 4 }), out = Object.assign(document.createElement('canvas'), { width: W, height: H });
+      sun.position.set(2, 5, -4);
+      scene.add(sun, new THREE.HemisphereLight('#ffffff', '#c3cfe2', 2.1));
+      this.studio = { scene, cam: new THREE.PerspectiveCamera(26, W / H, 0.1, 60), rt, out };
+    }
+    const { scene, cam, rt, out } = this.studio, model = new KartModel(0, cleanLook(look), null, null), r = this.renderer;
+    model.pose({ x: 0, y: 0, z: 0, yaw: 0.62, vx: 0, vz: 0, grounded: true, shield: false, overdrive: false, boost: false, blades: false, frozen: false, titan: false, crowned: false, drift: 0, ghost: false, scale: 1, groundY: -1e7, slope: 0, bank: 0 }, 0, 0);
+    const [at, far] = ({ kart: [[0, 0.82, 0], 9.6], head: [[0, 1.8, 0.1], 5.2], wheel: [[-0.9, 0.42, 0.1], 3.1], top: [[0, 1.6, 0.6], 5.4] } as const)[part];
+    cam.position.set(at[0] - (part === 'wheel' ? 2.6 : 0.6), at[1] + (part === 'wheel' ? 0.5 : 0.9), at[2] - far * (part === 'wheel' ? 0.5 : 1));
+    cam.lookAt(at[0], at[1], at[2]);
+    if (part === 'top') { cam.position.set(at[0] - 2.4, at[1] + 1.2, at[2] - 4.6); cam.lookAt(at[0], at[1], at[2]); }
+    scene.add(model.root);
+    const auto = r.shadowMap.autoUpdate, a = r.getClearAlpha();
+    r.shadowMap.autoUpdate = false;
+    r.setRenderTarget(rt); r.setClearAlpha(0); r.clear(); r.render(scene, cam);
+    const px = new Uint8Array(W * H * 16);
+    r.readRenderTargetPixels(rt, 0, 0, W * 2, H * 2, px);
+    r.setRenderTarget(null); r.setClearAlpha(a);
+    r.shadowMap.autoUpdate = auto;
+    model.dispose();
+    // The picture comes back upside down and in linear light.
+    const big = Object.assign(document.createElement('canvas'), { width: W * 2, height: H * 2 }), g = big.getContext('2d')!, img = g.createImageData(W * 2, H * 2);
+    for (let y = 0; y < H * 2; y++) for (let x = 0; x < W * 2; x++) { const i = ((H * 2 - 1 - y) * W * 2 + x) * 4, o = (y * W * 2 + x) * 4; for (let k = 0; k < 3; k++) img.data[o + k] = 255 * (px[i + k] / 255) ** (1 / 2.2); img.data[o + 3] = px[i + 3]; }
+    g.putImageData(img, 0, 0);
+    const c = out.getContext('2d')!;
+    c.clearRect(0, 0, W, H); c.imageSmoothingQuality = 'high'; c.drawImage(big, 0, 0, W, H);
+    return out.toDataURL('image/png');
   }
 
   /** Screen position of a kart, for chat bubbles. */
@@ -537,11 +713,11 @@ function nameTag(name: string, back: string): THREE.Sprite {
   const c = document.createElement('canvas');
   c.width = 320; c.height = 72;
   const g = c.getContext('2d')!;
-  g.font = '700 38px "Anek Malayalam Variable", sans-serif';
+  g.font = '700 38px "Saira Variable", sans-serif';
   const w2 = Math.min(312, g.measureText(name).width + 36);
   g.globalAlpha = 0.86;
   g.fillStyle = back;
-  g.beginPath(); g.roundRect(160 - w2 / 2, 8, w2, 56, 16); g.fill();
+  g.beginPath(); g.roundRect(160 - w2 / 2, 8, w2, 56, 28); g.fill();
   g.globalAlpha = 1;
   g.fillStyle = '#fff';
   g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -551,64 +727,4 @@ function nameTag(name: string, back: string): THREE.Sprite {
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, fog: false }));
   s.scale.set(3.4, 0.77, 1);
   return s;
-}
-
-/** The pickup: a steel lunch carrier with a marigold ring round it. */
-function tiffin(decoy = false): THREE.BufferGeometry {
-  const g = new Geo(), a = decoy ? '#e9c9cf' : '#e4e9ee', b = decoy ? '#c79aa6' : '#b3bfca';
-  for (let i = 0; i < 3; i++) g.tube(0.52, 0.52, 0.36, a, [0, 0.24 + i * 0.42, 0], undefined, 12).tube(0.56, 0.56, 0.06, b, [0, 0.44 + i * 0.42, 0], undefined, 12);
-  g.tube(0.3, 0.5, 0.16, a, [0, 1.38, 0], undefined, 12);
-  for (const x of [-0.6, 0.6]) g.box(0.08, 1.5, 0.16, b, [x, 0.85, 0]);
-  g.box(1.28, 0.1, 0.16, b, [0, 1.62, 0]).tube(0.09, 0.09, 0.5, decoy ? '#7b3fc4' : '#e63b4e', [0, 1.68, 0], [0, 0, Math.PI / 2], 6);
-  // Marigolds round the middle. They are thumb-sized on screen, so the plainest ball will do.
-  for (let i = 0; i < 10; i++) { const t = (i / 10) * Math.PI * 2; g.ball(0.15, i % 2 ? '#ffb01f' : '#ff7a3d', [Math.cos(t) * 0.62, 0.86 + Math.sin(t * 2) * 0.05, Math.sin(t) * 0.62], undefined, 0); }
-  return g.bake();
-}
-
-/** A soft column of light, brightest at the ground. */
-function beam(color: string): THREE.Mesh {
-  const g = new THREE.CylinderGeometry(0.9, 1.2, 26, 16, 1, true).translate(0, 13, 0);
-  const m = new THREE.Mesh(g, new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { c: { value: new THREE.Color(color) } },
-    vertexShader: 'varying float h; void main(){ h = position.y / 26.; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-    fragmentShader: 'uniform vec3 c; varying float h; void main(){ float a = 1. - h; gl_FragColor = vec4(c, .42 * a * a);\n#include <colorspace_fragment>\n}',
-  }));
-  m.renderOrder = 2;
-  return m;
-}
-
-function makeThings(): Record<string, THREE.Object3D> {
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true }), glow = new THREE.MeshBasicMaterial({ vertexColors: true });
-  mat.userData.shared = glow.userData.shared = true;
-  const make = (f: (g: Geo) => void, m: THREE.Material = mat) => { const g = new Geo(); f(g); const b = g.bake(); b.userData.shared = true; return new THREE.Mesh(b, m); };
-  const bird = new THREE.Group();
-  bird.add(
-    make((g) => g.ball(0.4, '#2c2438', [0, 0, 0.05], [0.85, 0.8, 1.35], 2).ball(0.27, '#2c2438', [0, 0.28, -0.5], undefined, 2).add(new THREE.ConeGeometry(0.1, 0.42, 6), '#6c6480', [0, 0.24, -0.88], [-Math.PI / 2, 0, 0]).box(0.4, 0.06, 0.55, '#3a3148', [0, 0.05, 0.75]).ball(0.07, '#fff', [0.14, 0.36, -0.68]).ball(0.07, '#fff', [-0.14, 0.36, -0.68]).ball(0.04, '#c0243c', [0.15, 0.36, -0.73]).ball(0.04, '#c0243c', [-0.15, 0.36, -0.73]).box(0.4, 0.06, 0.07, '#6c1a2c', [0, 0.48, -0.66])),
-    make((g) => g.box(1.15, 0.05, 0.62, '#3a3148', [0.7, 0, 0]).box(0.5, 0.05, 0.4, '#2c2438', [1.35, 0, 0.08])),
-    make((g) => g.box(1.15, 0.05, 0.62, '#3a3148', [-0.7, 0, 0]).box(0.5, 0.05, 0.4, '#2c2438', [-1.35, 0, 0.08])),
-  );
-  bird.children[1].position.set(0.2, 0.15, 0); bird.children[2].position.set(-0.2, 0.15, 0);
-  bird.scale.setScalar(1.15);
-  const spiky = new THREE.Mesh(rambutan(), mat);
-  spiky.geometry.userData.shared = true;
-  const decoy = new THREE.Mesh(tiffin(true).translate(0, 0.72, 0).scale(CRATE, CRATE, CRATE), mat);
-  decoy.geometry.userData.shared = true;
-  return {
-    rocket: make((g) => g.tube(0.2, 0.2, 0.8, '#e63b4e', [0, 0, 0], [Math.PI / 2, 0, 0], 10).tube(0.21, 0.21, 0.16, '#ffd25e', [0, 0, -0.2], [Math.PI / 2, 0, 0], 10).add(new THREE.ConeGeometry(0.26, 0.42, 10), '#0f9fa8', [0, 0, -0.6], [-Math.PI / 2, 0, 0]).tube(0.035, 0.035, 1.7, '#c79358', [0.18, 0, 0.7], [Math.PI / 2, 0, 0], 6)),
-    bullet: make((g) => g.tube(0.09, 0.09, 0.66, '#ffe08a', [0, 0, 0], [Math.PI / 2, 0, 0], 6).tube(0.12, 0.12, 0.28, '#ff7a3d', [0, 0, -0.2], [Math.PI / 2, 0, 0], 6), glow),
-    grenade: make((g) => { g.ball(0.5, '#7a4a28', [0, 0, 0], [1, 1.12, 1], 2); for (let i = 0; i < 3; i++) g.ball(0.08, '#2b1a2b', [Math.cos(i * 2.1) * 0.17, 0.52, Math.sin(i * 2.1) * 0.17]); }),
-    mine: make((g) => { g.tube(0.62, 0.68, 0.15, '#7b3fc4', [0, 0.1, 0], undefined, 18).tube(0.42, 0.42, 0.06, '#ffd25e', [0, 0.2, 0], undefined, 14).tube(0.24, 0.24, 0.06, '#e63b4e', [0, 0.25, 0], undefined, 12); for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; g.box(0.11, 0.1, 0.46, '#ffe08a', [Math.cos(a) * 0.66, 0.13, Math.sin(a) * 0.66], [0, -a + 0.6, 0]); } }),
-    decoy,
-    // A great big firecracker on wheels of smoke.
-    cannon: make((g) => { g.tube(0.72, 0.72, 1.7, '#d42e44', [0, 0, 0], [Math.PI / 2, 0, 0], 18).tube(0.76, 0.76, 0.24, '#ffc52e', [0, 0, -0.5], [Math.PI / 2, 0, 0], 18).tube(0.76, 0.76, 0.24, '#1f9d92', [0, 0, 0.5], [Math.PI / 2, 0, 0], 18).add(new THREE.ConeGeometry(0.72, 0.6, 18), '#ffc52e', [0, 0, -1.14], [-Math.PI / 2, 0, 0]).tube(0.05, 0.05, 0.5, '#6d4a5e', [0, 0.2, 1.05], [Math.PI / 2 - 0.5, 0, 0], 6); for (let i = 0; i < 8; i++) g.box(0.24, 0.04, 0.24, '#fff3e4', [Math.cos((i / 8) * 6.28) * 0.72, Math.sin((i / 8) * 6.28) * 0.72, 0], [0, 0, (i / 8) * 6.28 + Math.PI / 2]); }),
-    sticky: make((g) => { g.ball(0.62, '#8fae3a', [0, 0, 0], [1, 1.3, 1], 2); for (let i = 0; i < 40; i++) { const y = 1 - (i / 39) * 2, r = Math.sqrt(1 - y * y), a = i * 2.4; g.add(new THREE.ConeGeometry(0.075, 0.13, 4), i % 3 ? '#a9c552' : '#7d9a30', [Math.cos(a) * r * 0.64, y * 0.82, Math.sin(a) * r * 0.64], [0, 0, 0]); } g.tube(0.07, 0.07, 0.34, '#7a5a34', [0, 0.95, 0], undefined, 6).tube(0.66, 0.66, 0.1, '#5a2a4e', [0, 0.1, 0], undefined, 14).ball(0.12, '#ff5f7e', [0, 0.1, -0.66]); }),
-    cryo: make((g) => g.ball(0.42, '#eafaff', [0, 0, 0], undefined, 2).ball(0.4, '#ff6f9c', [0, 0.1, 0], [1.02, 0.86, 1.02], 2).ball(0.36, '#ffc93d', [0, 0.2, 0], [0.96, 0.74, 0.96], 2).tube(0.045, 0.045, 0.6, '#e0b27a', [0, -0.55, 0], undefined, 6)),
-    drone: bird,
-    turret: make((g) => g.tube(0.08, 0.1, 0.7, '#8d5a34', [0, -0.1, 0], undefined, 7).tube(0.07, 0.08, 0.6, '#8d5a34', [-0.2, 0.42, 0], [0, 0, 0.6], 7).tube(0.07, 0.08, 0.6, '#8d5a34', [0.2, 0.42, 0], [0, 0, -0.6], 7).box(0.05, 0.05, 0.7, '#e63b4e', [-0.36, 0.64, 0.3], [0, 0.45, 0]).box(0.05, 0.05, 0.7, '#e63b4e', [0.36, 0.64, 0.3], [0, -0.45, 0]).box(0.24, 0.16, 0.1, '#5a2a4e', [0, 0.64, 0.62])),
-    blades: spiky,
-    overdrive: make((g) => { for (let i = 0; i < 5; i++) { const a = (i / 5) * Math.PI * 2; g.add(new THREE.ConeGeometry(0.3, 0.75, 4).scale(1, 1, 0.5), '#ffc52e', [Math.sin(a) * 0.5, Math.cos(a) * 0.5, 0], [0, 0, -a]); } g.ball(0.42, '#ffd75e', [0, 0, 0], [1, 1, 0.55]); }, glow),
-    cell: make((g) => g.ball(0.46, '#ffb01f', [0, 0, 0], [0.86, 1.12, 0.78], 2).ball(0.32, '#f2703a', [0.18, 0.16, 0], [0.8, 1, 0.8], 2).tube(0.03, 0.04, 0.2, '#6d4a2e', [0, 0.58, 0], undefined, 6).box(0.4, 0.04, 0.17, '#3aa655', [0.22, 0.62, 0], [0, 0, 0.35])),
-    scrap: make((g) => { g.ball(0.36, '#f2a024', [0, 0, 0], undefined, 2); for (let i = 0; i < 14; i++) { const y = 1 - (i / 13) * 2, r = Math.sqrt(1 - y * y), a = i * 2.4; g.ball(0.07, ['#ffc95a', '#d97f16', '#3aa655'][i % 7 ? i % 2 : 2], [Math.cos(a) * r * 0.34, y * 0.34, Math.sin(a) * r * 0.34]); } }),
-    key: make((g) => g.add(new THREE.TorusGeometry(0.34, 0.1, 8, 18), '#ffc52e', [0, 0.6, 0]).box(0.16, 1.1, 0.12, '#ffc52e', [0, -0.25, 0]).box(0.34, 0.14, 0.12, '#ffc52e', [0.2, -0.7, 0]).box(0.26, 0.14, 0.12, '#ffc52e', [0.17, -0.45, 0]).box(0.4, 0.5, 0.08, '#e63b4e', [-0.42, 0.25, 0], [0, 0, 0.3])),
-  };
 }

@@ -73,7 +73,7 @@ export class Game {
     this.me = me;
     this.stage = new Stage(canvas);
     this.stage.quality = saved.prefs().quality === 'low' ? 'low' : 'high';
-    this.stage.onSound = (k, near, what) => sound.play(k, near, what);
+    this.stage.onSound = (k, near, what) => sound.play(k as 'boom', near, what);
     const size = () => this.stage.resize(innerWidth, innerHeight);
     size();
     addEventListener('resize', size);
