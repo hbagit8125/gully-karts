@@ -10,13 +10,16 @@ export class Controls {
   active = false;
   private keys = new Set<string>();
   private smooth = 0;
+  private tabbing = false;
 
   constructor() {
     addEventListener('keydown', (e) => {
       if (!this.active || e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement)?.closest?.('input,textarea,select')) return;
       const k = e.code;
-      // Someone moving through the buttons with Tab wants Enter and Space to press them.
-      if ((k === 'Enter' || k === 'Space') && (e.target as HTMLElement)?.closest?.('button:focus-visible')) return;
+      // Someone moving through the buttons with Tab wants Enter and Space to press them. After a
+      // mouse click a button keeps the focus too, but there Space must still fire.
+      if (k === 'Tab') this.tabbing = true;
+      if ((k === 'Enter' || k === 'Space') && this.tabbing && (e.target as HTMLElement)?.closest?.('button')) return;
       if (/^(Arrow|Space)/.test(k)) e.preventDefault();
       if (!e.repeat) {
         if (k === 'KeyH') this.onKey('horn');
@@ -25,7 +28,7 @@ export class Controls {
         else if (k === 'Escape') this.onKey('menu');
       }
       this.keys.add(k);
-      if (/^(Key[WASD]|Arrow)/.test(k)) this.touch.used = false;
+      if (/^(Key[WASD]|Arrow)/.test(k)) this.touch.used = this.tabbing = false;
     });
     addEventListener('keyup', (e) => this.keys.delete(e.code));
     addEventListener('blur', () => this.clear());
@@ -33,7 +36,7 @@ export class Controls {
     // A panel can open under a finger that is already down, for example when the clock runs out while
     // someone is firing. Lifting that finger must not press whatever button is now beneath it.
     let pressed: HTMLElement | null = null;
-    addEventListener('pointerdown', (e) => { if (e.isPrimary) pressed = button(e); }, true);
+    addEventListener('pointerdown', (e) => { this.tabbing = false; if (e.isPrimary) pressed = button(e); }, true);
     addEventListener('click', (e) => { const b = button(e as PointerEvent); if (e.detail > 0 && b?.tagName === 'BUTTON' && b !== pressed) { e.preventDefault(); e.stopPropagation(); } }, true);
     // Browsers only send a click for the first finger down. While a thumb is steering, taps from
     // the other hand would do nothing, so turn those into clicks here.

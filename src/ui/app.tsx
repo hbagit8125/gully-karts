@@ -28,7 +28,7 @@ export function App() {
   const [me, setMeState] = useState<Me>(g.me), [prefs, setPrefsState] = useState(saved.prefs);
   const [screen, setScreen] = useState<Screen>(() => (cleanCode(location.hash).length === 4 ? 'join' : 'home'));
   const [code, setCode] = useState(() => cleanCode(location.hash)), [busy, setBusy] = useState(''), [trouble, setTrouble] = useState<Trouble | null>(null);
-  const [practice, setPractice] = useState(false), [lan, setLan] = useState(false), [editing, setEditing] = useState(false);
+  const [practice, setPractice] = useState(false), [lan, setLan] = useState(false), [editing, setEditing] = useState(false), [asking, setAsking] = useState(false);
 
   const setMe = (m: Me) => { g.me = m; saved.setMe(m); setMeState(m); };
   const setPrefs = (p: typeof prefs) => { saved.setPrefs(p); setPrefsState(p); };
@@ -45,6 +45,24 @@ export function App() {
     setTrouble({ why, canUnlock: false });
     setScreen(lan || !cleanCode(location.hash) ? 'home' : 'join');
   }, [state?.status, state?.why, g, lan]);
+
+  // A phone's Back gesture is easy to make by accident, so in a room it asks first.
+  const inRoom = !!room;
+  useEffect(() => {
+    if (!inRoom) return;
+    const hold = () => { try { history.pushState({ room: true }, ''); } catch { /* not allowed in this frame */ } };
+    const back = () => { hold(); setAsking(true); };
+    const close = (e: BeforeUnloadEvent) => { if (g.room?.host && g.room.client.state.players.filter((p) => !p.bot).length > 1) e.preventDefault(); };
+    hold();
+    addEventListener('popstate', back);
+    addEventListener('beforeunload', close);
+    return () => {
+      removeEventListener('popstate', back);
+      removeEventListener('beforeunload', close);
+      setAsking(false);
+      if (history.state?.room) history.back();
+    };
+  }, [inRoom, g]);
 
   const inMatch = !!state && state.phase !== 'lobby' && !!state.arena;
   useEffect(() => {
@@ -79,9 +97,17 @@ export function App() {
   }, [inMatch]);
 
   if (room && state?.status !== 'closed') {
-    if (inMatch) return <Match game={g} practice={practice} prefs={prefs} setPrefs={setPrefs} onLeave={leave} />;
-    if (editing) return <Garage me={me} onChange={setMe} onBack={() => { setEditing(false); const m = named(); room.client.hello(m, m.key); room.client.send({ t: 'media', face: m.face, horn: m.hornClip }); }} />;
-    return <Lobby game={g} practice={practice} onLeave={leave} onGarage={() => setEditing(true)} />;
+    const others = state!.players.filter((p) => !p.bot).length - 1;
+    const view = inMatch ? <Match game={g} practice={practice} prefs={prefs} setPrefs={setPrefs} onLeave={leave} />
+      : editing ? <Garage me={me} onChange={setMe} onBack={() => { setEditing(false); const m = named(); room.client.hello(m, m.key); room.client.send({ t: 'media', face: m.face, horn: m.hornClip }); }} />
+        : <Lobby game={g} practice={practice} onLeave={leave} onGarage={() => setEditing(true)} />;
+    return <>
+      {view}
+      {asking && <div className="veil"><Panel title="Leave the room?" foot={<>
+        <button type="button" className="btn quiet" onClick={leave}>{room.host && others > 0 ? 'Close the room' : 'Leave'}</button>
+        <button type="button" className="btn main" autoFocus onClick={() => setAsking(false)}>Stay</button>
+      </>}><p className="note">{room.host && others > 0 ? `You are the host, so this ends the game for ${others === 1 ? 'your friend' : `all ${others} friends`} too.` : practice ? 'The match will end.' : 'You can come back with the same code.'}</p></Panel></div>}
+    </>;
   }
   const home = () => { setScreen('home'); setTrouble(null); if (location.hash) history.replaceState(null, '', location.pathname); };
   const Problem = trouble && <div className="note bad" role="alert"><p>{trouble.why}</p>{trouble.canUnlock && <button type="button" className="btn" onClick={unlock}>Allow and try again</button>}</div>;

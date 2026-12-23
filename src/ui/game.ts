@@ -113,7 +113,7 @@ export class Game {
       this.stage.tiny = s.settings?.modifiers.includes('tiny') ?? false;
       this.stage.setDrivers(s.players.map((p) => ({ slot: p.slot, name: p.name, look: p.look, team: team ? p.team : null, face: c.media.get(p.slot)?.face ?? '' })));
     }
-    if (s.results) saved.addMatch(s.results);
+    if (s.results) saved.addMatch(s.results, s.players.find((p) => p.slot === s.slot)?.pid ?? '');
   }
   private async awake(on: boolean) {
     try {

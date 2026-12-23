@@ -3,6 +3,7 @@ import { TEAM_NAMES } from '../view/kart';
 import type { Game } from './game';
 import { Icon } from './icons';
 import { ChatBox } from './lobby';
+import type { ResultRow } from '../net/protocol';
 import { Face, IconButton, Panel } from './parts';
 import { QUICK, type Prefs } from './store';
 import { ARENA, clock, MODE, place, times, WEAPON } from './words';
@@ -153,7 +154,9 @@ function useCountdown(at: number) {
 
 function ResultsView({ game, onLeave }: { game: Game; onLeave: () => void }) {
   const c = game.room!.client, st = c.state, r = st.results!, left = useCountdown(st.nextAt), me = st.players.find((p) => p.slot === st.slot);
-  const i = r.rows.findIndex((x) => x.slot === st.slot), cup = r.rounds > 1, crown = r.mode === 'crown';
+  // By person, not seat: someone who joined just now may sit where a bot was.
+  const mineRow = (x: ResultRow) => !x.bot && x.pid === me?.pid;
+  const i = r.rows.findIndex(mineRow), cup = r.rounds > 1, crown = r.mode === 'crown';
   const teams = [0, 1].map((t) => r.rows.filter((x) => x.team === t).reduce((s, x) => s + x.score, 0));
   const title = r.mode === 'team' ? (teams[0] === teams[1] ? 'A draw' : `${TEAM_NAMES[teams[0] > teams[1] ? 0 : 1]} win ${Math.max(...teams)} to ${Math.min(...teams)}`) : i === 0 ? 'You win' : `${r.rows[0].name} wins`;
   const name = (pid: string) => r.rows.find((x) => x.pid === pid)?.name ?? '';
@@ -165,10 +168,10 @@ function ResultsView({ game, onLeave }: { game: Game; onLeave: () => void }) {
         <button type="button" className="btn quiet" onClick={onLeave}>Leave</button>
         {me?.admin ? <button type="button" className="btn main" onClick={() => c.send({ t: 'next' })}>{last ? (cup ? 'To the podium' : 'Back to the room') : `Start round ${r.round + 1}`}</button> : <p className="note wait">{st.paused ? 'Waiting for the host to come back' : `${last ? (cup ? 'Podium' : 'Back to the room') : `Round ${r.round + 1}`} in ${left} s`}</p>}
       </>}>
-        <p className="note">{i >= 0 && `You finished ${place(i + 1)}. `}{MODE[r.mode].name}, {ARENA[r.arena]}{cup && `, round ${r.round} of ${r.rounds}`}.</p>
+        <p className="note">{i >= 0 ? `You finished ${place(i + 1)}. ` : 'You joined after this round. '}{MODE[r.mode].name}, {ARENA[r.arena]}{cup && `, round ${r.round} of ${r.rounds}`}.</p>
         <table className="table">
           <thead><tr><th>Driver</th><th>{crown ? 'Seconds' : 'Score'}</th><th className="tiny-off">Smashes</th><th className="slim-off">Smashed</th>{cup && <th>Points</th>}</tr></thead>
-          <tbody>{r.rows.map((x, k) => <tr key={x.slot} className={x.slot === st.slot ? 'me' : ''}><td><span className="pos">{k + 1}</span><Face src={c.media.get(x.slot)?.face} slot={x.slot} size={32} /><span className="who"><b>{x.name}</b>{(x.bot || r.mode === 'team') && <small>{r.mode === 'team' ? `${TEAM_NAMES[x.team]}${x.bot ? ', bot' : ''}` : 'Bot'}</small>}</span>{r.mode === 'team' && <i className={`dot slim-off t${x.team}`} />}</td><td>{x.score}</td><td className="tiny-off">{x.smashes}</td><td className="slim-off">{x.deaths}</td>{cup && <td>{x.points}</td>}</tr>)}</tbody>
+          <tbody>{r.rows.map((x, k) => <tr key={x.slot} className={mineRow(x) ? 'me' : ''}><td><span className="pos">{k + 1}</span><Face src={x.bot ? '' : c.media.get(x.slot)?.face} slot={x.slot} size={32} /><span className="who"><b>{x.name}</b>{(x.bot || r.mode === 'team') && <small>{r.mode === 'team' ? `${TEAM_NAMES[x.team]}${x.bot ? ', bot' : ''}` : 'Bot'}</small>}</span>{r.mode === 'team' && <i className={`dot slim-off t${x.team}`} />}</td><td>{x.score}</td><td className="tiny-off">{x.smashes}</td><td className="slim-off">{x.deaths}</td>{cup && <td>{x.points}</td>}</tr>)}</tbody>
         </table>
         {mine.map(([a, b, n]) => <p className="note" key={a + b}>{a === me!.pid ? `You smashed ${name(b)} ${times(n)}.` : `${name(a)} smashed you ${times(n)}.`}</p>)}
       </Panel>

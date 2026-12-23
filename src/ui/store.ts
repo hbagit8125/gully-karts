@@ -44,9 +44,10 @@ export const saved = {
   rules: (): Rule[] => list(read<unknown>('rules', [])).filter((r) => str(r.name)).map((r) => ({ name: str(r.name), settings: mergeSettings(DEFAULT_SETTINGS, object(r.settings)) })),
   setRules: (r: Rule[]) => write('rules', r),
   matches: () => list(read<unknown>('matches', [])).filter((m) => Array.isArray(m.rows) && Array.isArray(m.grudges)) as unknown as Saved[],
-  addMatch(r: Results) {
+  /** Keeps a match, if this player was in it and at least two people were. */
+  addMatch(r: Results, pid: string) {
     const all = saved.matches();
-    if (all.some((m) => m.id === r.id) || r.rows.filter((x) => !x.bot).length < 2) return;
+    if (all.some((m) => m.id === r.id) || r.rows.filter((x) => !x.bot).length < 2 || !r.rows.some((x) => !x.bot && x.pid === pid)) return;
     write('matches', [...all, { ...r, rows: r.rows.filter((x) => !x.bot), won: winners(r) }].slice(-300));
   },
   clearMatches: () => write('matches', []),
